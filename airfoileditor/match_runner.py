@@ -442,8 +442,17 @@ class Matcher (QThread):
 
         # -- penalty for curvature reversals
 
+        if targets.max_nreversals == 0:
+            threshold = Line.CURV_THRESHOLD / 10.0
+            scale = 0.1
+        else:
+            threshold = Line.CURV_THRESHOLD
+            scale = 0.005
+
         penalty_reversals = self._penalty_reversals (x, curv, region = (0.1, 1.0),
-                                        max_reversals = targets.max_nreversals, scale = 0.005) 
+                                        max_reversals = targets.max_nreversals, 
+                                        threshold = threshold,
+                                        scale = scale) 
 
         # objective function is sum of single objectives and penalties - should be as low as possible
         
