@@ -903,7 +903,7 @@ class Diagram_Item (pg.PlotItem):
     def _setup_coords_item (self):
         """ setup coordinate label item"""
 
-        self._coords_item = pg.LabelItem("", color=QColor(Artist.COLOR_LEGEND), size=f"{Artist.SIZE_NORMAL}pt", justify="left")  
+        self._coords_item = pg.LabelItem("", color=QColor(Artist.COLOR_LEGEND), size=f"{Artist.SIZE_SMALL}pt", justify="left")  
         self._coords_item.setParentItem(self)  
         self._coords_item.anchor(parentPos=(0,1), itemPos=(0.0,0.0), offset=(75, -20))            
 

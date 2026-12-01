@@ -706,17 +706,18 @@ class Polar_Definition:
         return f"{self.name}  {self.specVar}: {self.valRange_string}"    
 
 
-    def name_with_base (self, chord : float) -> str:
+    def name_with_base (self, chord : float | None = None) -> str:
         """ returns polar name with either velocity (T1)[m/s] or wing load (T2)[g/dm²] for given chord """
 
-        if self.type == polarType.T1:
-            v    = v_from_re (self.re, chord / 1000, round_dec=1) 
-            return f"{self.name} | {v:.1f}m/s" if v is not None else self.name
-        elif self.type == polarType.T2:
-            load = load_from_re_sqrt (self.re, chord / 1000) * 10.0 
-            return f"{self.name} | {load:.1f}g/dm²" if load is not None else self.name
-        else:
-            return self.name
+        if chord :
+            if self.type == polarType.T1:
+                v    = v_from_re (self.re, chord / 1000, round_dec=1) 
+                return f"{self.name} | {v:.1f}m/s" if v is not None else self.name
+            elif self.type == polarType.T2:
+                load = load_from_re_sqrt (self.re, chord / 1000) * 10.0 
+                return f"{self.name} | {load:.1f}g/dm²" if load is not None else self.name
+
+        return self.name
 
 
     def is_equal_to (self, aDef: 'Polar_Definition', 

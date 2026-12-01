@@ -1998,6 +1998,7 @@ class Polar_Artist (Artist):
         nPolar_generating = 0                       # is there a polar in calculation 
         also_neuralfoil   = False                   # is there a neuralfoil polar
         error_msg         = []  
+        grid_airfoil      = None                    # dev: airfoil for T2 Re grid
 
         for airfoil in airfoils: 
 
@@ -2031,8 +2032,9 @@ class Polar_Artist (Artist):
                         if polar.is_neuralfoil:
                             also_neuralfoil = True
 
-                # dev diagnostic: T2 Re grid polars (see airfoileditor.resources.DEV_MODE)
-                if self.show_t2_grid:
+                # dev diagnostic: T2 Re grid polars for first airfoil (see airfoileditor.resources.DEV_MODE)
+                if self.show_t2_grid and grid_airfoil is None:
+                    grid_airfoil = airfoil
                     self._plot_t2_grid (polarSet)
 
         logger.debug (f"{self} {nPolar_plotted} polars plotted, {nPolar_generating} generating ")

@@ -2057,6 +2057,14 @@ class ComboBox (Field_With_Label, QComboBox):
         return palette
 
 
+    @override
+    def showPopup (self):
+        """Re-read options before opening the selection."""
+
+        self.refresh (disable=None)
+        super().showPopup ()
+
+
     def _get_properties (self): 
         # overloaded
         super()._get_properties () 
