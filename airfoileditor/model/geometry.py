@@ -2463,13 +2463,17 @@ class Geometry ():
         upper2_y = geo2.upper_new_x (x_upper)
         lower2_y = geo2.lower_new_x (x_lower)
 
-
         # now blend upper and lower of both airfoils 
         y_upper = (1 - blendBy) * upper1.y + blendBy * upper2_y
         y_lower = (1 - blendBy) * lower1.y + blendBy * lower2_y
         
         # rebuild x,y coordinates 
         self._rebuild_from (x_upper, y_upper, x_lower, y_lower)
+
+        # although geo1 and geo2 are normalized, blending may introduce slight deviations from normalization
+        if not moving:
+            self._normalize()
+            logger.debug(f"{self} Blended geometry normalized")
 
         self._changed (Geometry.MOD_BLEND, f"{blendBy*100:.0f}", moving=moving)   # finalize (parent) airfoil
 
