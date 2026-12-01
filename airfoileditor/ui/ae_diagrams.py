@@ -1078,6 +1078,15 @@ class Item_Airfoil (Diagram_Item):
                             "Useful to identify curvature discontinuities and artifacts.<br>"+
                             "The length of the comb corresponds to the square root of curvature.")
             r += 1
+            CheckBox (l,r,c, text="Stretch y axis", 
+                    get=lambda: self.stretch_y,
+                    set=self.set_stretch_y,
+                    toolTip="Stretch airfoil in y by a given factor")
+            FieldF (l,r,c+1, lab="by factor", dec=0, step=1, lim=(1,50), width=40,
+                    get=lambda: self.stretch_y_factor,
+                    set=self.set_stretch_y_factor,
+                    hide=lambda: not self.stretch_y) 
+            r += 1
             CheckBox (l,r,c, text="Curve control points", colSpan=2,
                     get=lambda: self.show_control_points,
                     set=self.set_show_control_points,
@@ -1089,15 +1098,6 @@ class Item_Airfoil (Diagram_Item):
                     set=self._hicks_henne_artist.set_show,
                     hide=lambda : not any (a.isHicksHenneBased for a in self.airfoils),
                     toolTip="Show Hicks Henne functions which build the airfoil")
-            r += 1
-            CheckBox (l,r,c, text="Stretch y axis", 
-                    get=lambda: self.stretch_y,
-                    set=self.set_stretch_y,
-                    toolTip="Stretch airfoil in y by a given factor")
-            FieldF (l,r,c+1, lab="by factor", dec=0, step=1, lim=(1,50), width=40,
-                    get=lambda: self.stretch_y_factor,
-                    set=self.set_stretch_y_factor,
-                    hide=lambda: not self.stretch_y) 
             r += 1
             CheckBox (l,r,c, text="Deviation of Design", colSpan=2,
                     get=lambda: self.show_deviation,
@@ -2695,7 +2695,7 @@ class Diagram_Airfoil_Polar (Diagram):
                             toolTip=f"Include polars with forced transition at {Polar_Definition.XTRIP_VLM:.0%} chord.<br>" + \
                                     "These simplified polars are used by VLM wing calculation to evaluate alpha0 and Cl_max.")
                 r += 1
-                CheckBox (l,r,c, text="T2 Re grid", colSpan=2,
+                CheckBox (l,r,c, text="DEV: T2 Re grid", colSpan=2,
                             get=lambda: self.show_t2_grid, set=self.set_show_t2_grid,
                             hide=lambda: not DEV_MODE,
                             toolTip="Developer diagnostic: generate and show the fixed T2 Re grid polars "
