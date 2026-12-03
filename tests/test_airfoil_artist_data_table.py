@@ -75,3 +75,33 @@ def test_empty_airfoils_do_not_create_a_legend(plot_widget, show_data):
     artist.plot()
 
     assert plot.legend is None
+
+
+def test_legend_preserves_explicit_z_value(plot_widget):
+    plot = plot_widget.getPlotItem()
+    legend = Legend_With_Header.for_plot_item(plot)
+
+    legend.setZValue(5)
+    legend.setParentItem(plot.getViewBox())
+
+    assert legend.zValue() == 5
+
+
+def test_legend_accepts_initial_z_value(plot_widget):
+    plot = plot_widget.getPlotItem()
+    legend = Legend_With_Header(z_value=5)
+
+    legend.setParentItem(plot.getViewBox())
+
+    assert legend.zValue() == 5
+
+
+def test_legend_resets_explicit_z_value(plot_widget):
+    plot = plot_widget.getPlotItem()
+    legend = Legend_With_Header.for_plot_item(plot)
+    legend.setZValue(5)
+
+    legend.setZValue(None)
+
+    assert legend._z_value is None
+    assert legend.zValue() == plot.getViewBox().childGroup.zValue()

@@ -944,10 +944,11 @@ class Legend_With_Header (pg.GraphicsWidgetAnchor, pg.GraphicsWidget):
         return legend
 
 
-    def __init__ (self, *args, **kwargs):
+    def __init__ (self, *args, z_value : float | None = None, **kwargs):
         pg.GraphicsWidget.__init__ (self)
         pg.GraphicsWidgetAnchor.__init__ (self)
 
+        self._z_value = z_value
         self._legend = pg.LegendItem (*args, **kwargs)
         self.offset = self._legend.opts["offset"]
         self.frame = self._legend.frame
@@ -1007,13 +1008,28 @@ class Legend_With_Header (pg.GraphicsWidgetAnchor, pg.GraphicsWidget):
         result = pg.GraphicsWidget.setParentItem (self, parent)
         if isinstance (parent, pg.ViewBox):
             # Plot items live in a sibling group, so their own z-values cannot order them against us.
-            self.setZValue (parent.childGroup.zValue())
-            self.stackBefore (parent.childGroup)
+            z_value = parent.childGroup.zValue() if self._z_value is None else self._z_value
+            pg.GraphicsWidget.setZValue (self, z_value)
+            if self._z_value is None:
+                self.stackBefore (parent.childGroup)
         if self.offset is not None:
             offset = pg.Point (self.offset)
             anchor = (1 if offset[0] <= 0 else 0, 1 if offset[1] <= 0 else 0)
             self.anchor (itemPos=anchor, parentPos=anchor, offset=offset)
         return result
+
+
+    def setZValue (self, z_value: float | None):
+        """Set the container Z-order; None restores automatic stacking behind plot items."""
+
+        self._z_value = z_value
+        if z_value is None:
+            parent = self.parentItem()
+            if isinstance (parent, pg.ViewBox):
+                super().setZValue (parent.childGroup.zValue())
+                self.stackBefore (parent.childGroup)
+        else:
+            super().setZValue (z_value)
 
 
     def setOffset (self, offset):
