@@ -116,8 +116,6 @@ class polarType (StrEnum_Extended):
     T2      = "T2"
 
 SPEC_ALLOWED = [var.ALPHA, var.CL]
-SPEC_ALLOWED = [var.ALPHA, var.CL]
-MA_SCALE_ROUND_DEC = 2
 MA_SCALE_ROUND_DEC = 2
 
 
@@ -1141,7 +1139,7 @@ class Polar_Set:
                                  only_polars: list['Polar'] | None = None):
         """ 
         Either loads or (if not already exist) generate polars of myAirfoil 
-            for normal and/or VVLM polars of self.
+            for normal and/or VLM polars of self.
         For a list of airfoils use the static load_or_generate
         """
 
@@ -1152,7 +1150,7 @@ class Polar_Set:
     def load_or_generate (airfoils : list[Airfoil], normal=True, VLM=False):
         """ 
         Either loads or (if not already exist) generate polars of all airfoils 
-            for normal and/or VVLM polars - single entry point for a list of airfoils
+            for normal and/or VLM polars - single entry point for a list of airfoils
         VLM: the VLM polars (forced transition) are added to the polar sets - or removed if False 
         """
 
@@ -1177,8 +1175,8 @@ class Polar_Set:
 
     def _load_polars (self, normal, VLM, only_polars: list['Polar'] | None = None) -> list['Polar']:
         """ 
-        Loads existing polar files (xfoil) or evaluates polars (Neuralfoil) of self.
-        Returns the xfoil polars which still have to be generated 
+        Loads existing Xfoil polar files of self.
+        Returns the polars (Xfoil and NeuralFoil) which still have to be generated 
         """
 
         polars_not_loaded = []
@@ -1189,10 +1187,10 @@ class Polar_Set:
             if not (VLM if polar.is_VLM_polar else normal): continue
             if polar.isLoaded: continue
 
-            polar.load_polar ()
+            polar.load_polar ()                                             # only Xfoil has polar files 
 
-            if polar.is_xfoil and not polar.isLoaded:
-                polars_not_loaded.append(polar)                             # lazy load failed - has to be generated
+            if not polar.isLoaded:
+                polars_not_loaded.append(polar)
 
         return polars_not_loaded
 
@@ -1200,17 +1198,18 @@ class Polar_Set:
     @staticmethod
     def _generate_polars (polars_not_loaded : list['Polar']):
         """ 
-        Generate the polars of the Worker - if not already done, create polar_tasks for it 
+        Generate polars not loaded yet - bundled into Polar_Tasks.
+            Xfoil tasks run asynchronously by a Worker, NeuralFoil tasks synchronously  
         """
 
         if not polars_not_loaded: return 
 
-        for polar_set in {polar.polar_set for polar in polars_not_loaded}:
-            polar_set.airfoil_ensure_being_saved ()                         # a real airfoil file needed
+        for polar_set in {polar.polar_set for polar in polars_not_loaded if polar.is_xfoil}:
+            polar_set.airfoil_ensure_being_saved ()                         # Worker needs a real airfoil file
 
         all_polars_of_tasks = Polar_Task.get_polars_of_tasks ()
 
-        # build polar tasks bundled for same airfoil, ncrit, type, ... 
+        # build polar tasks bundled for same airfoil, backend, ncrit, type, ... 
 
         new_tasks : list [Polar_Task] = []
 
@@ -1219,9 +1218,9 @@ class Polar_Set:
             if polar in all_polars_of_tasks: continue                       # polar is already in a task 
 
             if not any (task.add_polar (polar) for task in new_tasks):      # try to add to existing task 
-                new_tasks.append (Polar_Task (polar))                       # new task needed 
+                new_tasks.append (Polar_Task.create (polar))                # new task needed 
 
-        # run all worker tasks - class Polar_Task and WatchDog will take care 
+        # run all tasks - async Xfoil tasks are taken care of by class Polar_Task and WatchDog 
 
         for task in new_tasks:
             task.run ()
@@ -2130,22 +2129,17 @@ class Polar (Polar_Definition):
 
     def load_polar (self):
         """ 
-        Loads self from Xfoil polar file or evaluates via NeuralFoil.
+        Loads self from an existing Xfoil polar file.
+            NeuralFoil polars have no file - they are evaluated by a Polar_Task.
 
         If loading could be done or error occurred, isLoaded will be True 
         """
 
-        if self.isLoaded: return 
+        if self.isLoaded or not self.is_xfoil: return 
 
         try: 
-            if self.is_xfoil:
-                path = self.polar_set.airfoil_pathFileName_abs
-                data_set = Worker.load_polar_data_set (path, self.as_meta())
-            else:
-                cst = self.airfoil_as_CST
-                data_set = Neuralfoil_Evaluator.get_polar_data_set (cst,
-                                                                    self.as_meta(),
-                                                                    model_size=self.nf_model_size)
+            path = self.polar_set.airfoil_pathFileName_abs
+            data_set = Worker.load_polar_data_set (path, self.as_meta())
             if data_set:
                 self._import_from_data_set (data_set)
                 logger.debug (f'{self} loaded for {self.polar_set.airfoil}') 
@@ -2637,90 +2631,71 @@ class Polar_Interpolated:
 
 class Polar_Task:
     """ 
-    Single Task for Worker to generate polars based on parameters
-    May generate many polars having same ncrit and type    
+    Abstract Task to generate polars of an airfoil - use Polar_Task.create to get one 
+    May generate many polars having compatible settings (ncrit, type, ...)
 
-    Polar_Definition
+        Polar_Task_Xfoil        asynchronous by a Worker process - registered in instances, 
+                                polled by WatchDog
+        Polar_Task_NeuralFoil   synchronous - polars are loaded when run() returns
 
     Airfoil 
         |--- Polar_Set 
                 |--- Polar    <-- Polar_Definition
-                |--- Polar_Worker_Task
+                |--- Polar_Task
     """
 
-    instances : list ['Polar_Task']= []                 # keep track of all instances created to reset 
+    instances : list ['Polar_Task_Xfoil'] = []          # running async tasks - polled by WatchDog
 
-    def __init__(self, polar: Polar =None):
-        
-        self._autoRange  = None
-        self._specVar    = None
-        self._valRange   = None
-        self._type       = None 
-        self._re         = []             
-        self._ma         = []
+    def __init__(self, polar: Polar):
 
-        self._ncrit      = None
-        self._xtript     = None                         # forced transition top side
-        self._xtripb     = None                         # forced transition bot side
+        self._polars : list[Polar] = [polar]            # my polars to generate - first one defines settings
+        self._finalized  = False                        # task has done the job  
 
-        self._flap_def   = None
-        self._x_flap     = None
-        self._y_flap     = None
-        self._y_flap_spec= None
-        self._flap_angle = []
 
-        self._flap_def   = None
+    @staticmethod
+    def create (polar : Polar) -> 'Polar_Task':
+        """ factory - returns a new task for the backend of polar"""
 
-        self._nPoints    = None                         # speed up polar generation with limited coordinate points
-
-        self._polars : list[Polar] = []                 # my polars to generate 
-        self._myWorker   = None                         # Worker instance which does the job
-        self._finalized  = False                        # worker has done the job  
-
-        self._airfoil_pathFileName_abs = None           # airfoil file 
-
-        if polar:
-            self.add_polar (polar) 
-
-        Polar_Task._add_to_instances (self) 
+        if polar.is_neuralfoil:
+            return Polar_Task_NeuralFoil (polar)
+        else:
+            return Polar_Task_Xfoil (polar)
 
 
     def __repr__(self) -> str:
         """ nice representation of self """
-        return f"<{type(self).__name__} of {self._type} Re {self._re} Ma {self._ma} Ncrit {self._ncrit} Flap {self._flap_angle}>"
+        p0 = self._polars[0] if self._polars else None
+        if p0 is None:
+            return f"<{type(self).__name__} finalized>"
+        flap_angles = [p.flap_def.flap_angle for p in self._polars if p.is_flapped]
+        return f"<{type(self).__name__} of {p0.type} Re {[p.re for p in self._polars]} " + \
+               f"Ma {[p.ma for p in self._polars]} Ncrit {p0.ncrit} Flap {flap_angles}>"
 
     #---------------------------------------------------------------
 
     @classmethod
-    def _add_to_instances (cls , aTask : 'Polar_Task'):
-        """ add aTask to instances"""
-
-        cls.instances.append (aTask)
-
-
-    @classmethod
-    def get_instances (cls) -> list ['Polar_Task']:
-        """ removes finalized instances and returns list of active instances"""
+    def get_instances (cls) -> list ['Polar_Task_Xfoil']:
+        """ removes finalized instances and returns list of active (async) instances"""
 
         n_running   = 0 
         n_finalized = 0 
 
-        for task in cls.instances [:]:                              # copy as we modify list 
+        for task in Polar_Task.instances [:]:                       # copy as we modify list 
             if task.isRunning():
                 n_running += 1
             elif task._finalized:                                   # task finalized - remove from list 
                 n_finalized += 1
-                cls.instances.remove (task)
+                Polar_Task.instances.remove (task)
 
-        if len (cls.instances):
-            logger.debug (f"-- {cls.__name__} {len (cls.instances)} instances, {n_running} running, {n_finalized} finalized")
+        if len (Polar_Task.instances):
+            logger.debug (f"-- {cls.__name__} {len (Polar_Task.instances)} instances, {n_running} running, {n_finalized} finalized")
 
-        return cls.instances
+        return Polar_Task.instances
 
 
     @classmethod
     def get_polars_of_tasks (cls) -> list ['Polar']:
-        """ list of all polars which are currently in tasks"""
+        """ list of all polars which are currently in (async) tasks"""
 
         polars = []
 
@@ -2731,7 +2706,7 @@ class Polar_Task:
 
     @classmethod
     def get_total_n_polars_running (cls) -> int:
-        """ total number of polars being generated in all tasks"""
+        """ total number of polars being generated in all (async) tasks"""
 
         nPolarsRunning = 0
 
@@ -2741,7 +2716,7 @@ class Polar_Task:
 
 
     @classmethod
-    def terminate_task_of_polar (cls, polar : Polar) -> 'Polar_Task':
+    def terminate_task_of_polar (cls, polar : Polar):
         """ if polar is in a Task, terminate Task"""
 
         for task in cls.get_instances():
@@ -2773,12 +2748,13 @@ class Polar_Task:
     @property
     def n_polars_running (self) -> int:
         """ number of polars of self which are still running"""
-        nRunning = 0
-        for polar in self._polars:
-            if not polar.isLoaded:
-                nRunning += 1
-        return nRunning
-    
+        return len ([polar for polar in self._polars if not polar.isLoaded])
+
+
+    def isCompleted (self) -> bool:
+        """ True if all polars of self are loaded"""
+        return all (polar.isLoaded for polar in self._polars)
+
 
     def add_polar (self, polar : Polar) -> bool:
         """
@@ -2786,82 +2762,111 @@ class Polar_Task:
         Returns True if polar is taken over by self
         """    
 
-        # sanity - - polar already generated and loaded 
-        if polar.isLoaded: return  
+        if polar.isLoaded or polar in self._polars: return False
+        if not self._is_compatible (polar): return False
 
-        taken_over = True 
-        
-        if not self._re: 
-            self._autoRange  = polar.autoRange
-            self._specVar    = polar.specVar
-            self._valRange   = polar.valRange
-            self._type       = polar.type
-        
-            self._re         = [polar.re]             
-            self._ma         = [polar.ma]
-
-            self._ncrit      = polar.ncrit
-            self._xtript     = polar._xtript                    # use instance variables to allow None
-            self._xtripb     = polar._xtripb                    # use instance variables to allow None
-
-            self._flap_def   = polar.flap_def
-            self._x_flap     = polar.flap_def.x_flap      if polar.flap_def else None
-            self._y_flap     = polar.flap_def.y_flap      if polar.flap_def else None
-            self._y_flap_spec= polar.flap_def.y_flap_spec if polar.flap_def else None
-            self._flap_angle = [polar.flap_def.flap_angle] if polar.flap_def else []
-
-            self._polars     = [polar]
-            self._airfoil_pathFileName_abs = polar.polar_set.airfoil_pathFileName_abs
-
-        # collect all polars of the same airfoil with same type, ncrit, xtript, xtripb, specVar, valRange 
-        # to allow Worker multi-threading 
-        elif  self._airfoil_pathFileName_abs == polar.polar_set.airfoil_pathFileName_abs and \
-              self._type==polar.type and self._ncrit == polar.ncrit and \
-              self._xtript == polar._xtript and self._xtripb == polar._xtripb and \
-              self._autoRange == polar.autoRange and \
-              self._specVar == polar.specVar and self._valRange == polar.valRange and \
-              Flap_Definition.have_same_hinge (self._flap_def, polar.flap_def):
-            
-            self._re.append (polar.re)
-            self._ma.append (polar.ma)
-            if polar.is_flapped:
-                self._flap_angle.append (polar.flap_def.flap_angle)
-
-            self._polars.append (polar)
-
-        else: 
-            taken_over = False
-
-        return taken_over 
+        self._polars.append (polar)
+        return True 
 
 
     def run (self):
-        """ run worker to generate self polars"""
-
-        self._myWorker = Worker ()
+        """ run self to generate polars - errors are set into the polars of self"""
 
         try:
-            self._myWorker.generate_polar (self._airfoil_pathFileName_abs, 
-                        self._type, self._re, self._ma, self._ncrit, 
-                        xtript=self._xtript, xtripb=self._xtripb,
-                        autoRange=self._autoRange, spec=self._specVar, 
-                        valRange=self._valRange, run_async=True,
-                        flap_angle=self._flap_angle, x_flap=self._x_flap, y_flap=self._y_flap, 
-                        y_flap_spec=self._y_flap_spec, 
-                        nPoints=self._nPoints)
-            logger.debug (f"{self} started")
-
+            self._execute ()
 
         except Exception as exc:
 
             logger.warning (f"{self} - polar generation failed - error: {exc}")
-            for polar in self._polars:
-                polar.set_error_reason (str(exc))
+            self._set_error_reason (str(exc))
             self.finalize ()
 
 
+    def finalize (self):
+        """ all polars generated - clean up """
+
+        self._finalized = True 
+        self._polars    = []
+
+
+    def _is_compatible (self, polar : Polar) -> bool:
+        """ True if polar can be generated together with the polars of self - to be overridden"""
+        raise NotImplementedError
+
+
+    def _execute (self):
+        """ backend specific generation of polars - to be overridden"""
+        raise NotImplementedError
+
+
+    def _set_error_reason (self, reason : str):
+        """ set error into all polars of self not loaded yet - they will be 'loaded'"""
+
+        for polar in self._polars:
+            if not polar.isLoaded:
+                polar.set_error_reason (reason)
+
+
+
+class Polar_Task_Xfoil (Polar_Task):
+    """ 
+    Task generating Xfoil polars asynchronously by a Worker process.
+        Self is registered in Polar_Task.instances - the WatchDog loads polars when ready  
+    """
+
+    def __init__(self, polar: Polar):
+        super().__init__(polar)
+
+        self._myWorker   = None                         # Worker instance which does the job
+        self._nPoints    = None                         # speed up polar generation with limited coordinate points
+        self._airfoil_pathFileName_abs = polar.polar_set.airfoil_pathFileName_abs
+
+        Polar_Task.instances.append (self) 
+
+
+    def _is_compatible (self, polar : Polar) -> bool:
+        """ 
+        Polars of the same airfoil file with same type, ncrit, xtript, xtripb, specVar, valRange
+            and flap hinge to allow Worker multi-threading 
+        """
+
+        p0 = self._polars[0]
+
+        return polar.is_xfoil and \
+               self._airfoil_pathFileName_abs == polar.polar_set.airfoil_pathFileName_abs and \
+               p0.type == polar.type and p0.ncrit == polar.ncrit and \
+               p0._xtript == polar._xtript and p0._xtripb == polar._xtripb and \
+               p0.autoRange == polar.autoRange and \
+               p0.specVar == polar.specVar and p0.valRange == polar.valRange and \
+               Flap_Definition.have_same_hinge (p0.flap_def, polar.flap_def)
+
+
+    def _execute (self):
+        """ start Xfoil Worker asynchronously"""
+
+        p0 = self._polars[0]
+        flap_def = p0.flap_def
+
+        self._myWorker = Worker ()
+
+        self._myWorker.generate_polar (self._airfoil_pathFileName_abs, 
+                    p0.type, 
+                    [p.re for p in self._polars], 
+                    [p.ma for p in self._polars], 
+                    p0.ncrit, 
+                    xtript=p0._xtript, xtripb=p0._xtripb,           # use instance variables to allow None
+                    autoRange=p0.autoRange, spec=p0.specVar, 
+                    valRange=p0.valRange, run_async=True,
+                    flap_angle=[p.flap_def.flap_angle for p in self._polars if p.is_flapped], 
+                    x_flap=flap_def.x_flap if flap_def else None, 
+                    y_flap=flap_def.y_flap if flap_def else None, 
+                    y_flap_spec=flap_def.y_flap_spec if flap_def else None, 
+                    nPoints=self._nPoints)
+        logger.debug (f"{self} started")
+
+
     def terminate (self):
-        """ kill an active workerpolar generation """
+        """ kill an active worker polar generation """
         if self._myWorker and self.isRunning():
             logger.warning (f"terminating {self}")
             self._myWorker.terminate()
@@ -2875,21 +2880,12 @@ class Polar_Task:
             self._myWorker.finalize ()
             self._myWorker = None 
 
-        self._finalized = True 
-        self._polars    = []
+        super().finalize ()
 
 
     def isRunning (self) -> bool:
         """ is worker still running"""
         return self._myWorker.isRunning() if self._myWorker else False
-
-
-    def isCompleted (self) -> bool:
-        """ True if all polars of self are loaded"""
-        for polar in self._polars:
-            if not polar.isLoaded: return False
-        return True 
-
 
 
     def load_polars (self) -> int:
@@ -2918,3 +2914,62 @@ class Polar_Task:
                     nLoaded += 1           
 
         return nLoaded
+
+
+
+class Polar_Task_NeuralFoil (Polar_Task):
+    """ 
+    Task evaluating NeuralFoil polars synchronously - polars are loaded when run() returns.
+        T1 polars differing only in Re are evaluated in one vectorized call.
+        Self is never registered in Polar_Task.instances 
+    """
+
+    def __init__(self, polar: Polar):
+        super().__init__(polar)
+
+        self._batch_key = self._key (polar)
+
+
+    @staticmethod
+    def _key (polar : Polar) -> tuple:
+        """ settings which have to be equal for a NeuralFoil batch of Re values"""
+        meta = polar.as_meta ()
+        return Neuralfoil_Evaluator.t1_batch_key (meta) + (meta.nf_model_size,)
+
+
+    def _is_compatible (self, polar : Polar) -> bool:
+        """ T1 polars of the same airfoil with all settings equal except Re"""
+
+        p0 = self._polars[0]
+
+        return polar.is_neuralfoil and \
+               polar.polar_set is p0.polar_set and \
+               p0.type == polarType.T1 and \
+               self._batch_key == self._key (polar)
+
+
+    def _execute (self):
+        """ evaluate NeuralFoil synchronously and load polars of self"""
+
+        p0    = self._polars[0]
+        metas = [p.as_meta () for p in self._polars]
+
+        if p0.type == polarType.T1:
+            data_sets = Neuralfoil_Evaluator.get_polar_data_sets (p0.airfoil_as_CST, metas,
+                                                                  model_size=p0.nf_model_size)
+        else:
+            data_sets = [Neuralfoil_Evaluator.get_polar_data_set (p0.airfoil_as_CST, metas[0],
+                                                                  model_size=p0.nf_model_size)]
+
+        if len (data_sets) != len (self._polars):
+            raise RuntimeError ("NeuralFoil returned an incomplete polar batch")
+
+        for polar, data_set in zip (self._polars, data_sets):
+            try:
+                polar._import_from_data_set (data_set)
+                logger.debug (f'{polar} evaluated for {polar.polar_set.airfoil}') 
+            except (RuntimeError, ValueError) as exc:
+                polar.set_error_reason (str(exc))                   # polar will be 'loaded' with error
+                logger.error (f"{polar} NeuralFoil load failed: {exc}")
+
+        self.finalize ()

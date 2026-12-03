@@ -86,21 +86,24 @@ def test_load_or_generate_selects_normal_and_vlm_neuralfoil_separately(monkeypat
     polar_set.ensure_polars_VLM()
     normal_polar = polar_set.polars_normal[0]
     vlm_polar = polar_set.polars_VLM[0]
-    loaded_polars = []
+    evaluated_metas = []
 
-    def load_polar(polar):
-        loaded_polars.append(polar)
-        polar.set_error_reason("stub")
+    def get_polar_data_sets(cls, airfoil_as_cst, metas, model_size, min_confidence=0.5):
+        evaluated_metas.extend(metas)
+        raise RuntimeError("stub")
 
-    monkeypatch.setattr(Polar, "load_polar", load_polar)
+    monkeypatch.setattr(Neuralfoil_Evaluator, "get_polar_data_sets",
+                        classmethod(get_polar_data_sets))
 
     polar_set.load_or_generate_polars(normal=True, VLM=False)
-    assert loaded_polars == [normal_polar]
+    assert evaluated_metas == [normal_polar.as_meta()]
+    assert normal_polar.error_reason == "stub"
+    assert not vlm_polar.isLoaded
 
     normal_polar.unload()
-    loaded_polars.clear()
+    evaluated_metas.clear()
     polar_set.load_or_generate_polars(normal=False, VLM=True)
-    assert loaded_polars == [vlm_polar]
+    assert evaluated_metas == [vlm_polar.as_meta()]
 
 
 def test_from_dict_returns_copy_of_list_default_for_none_value():

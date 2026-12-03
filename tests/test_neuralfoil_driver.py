@@ -4,7 +4,7 @@
 import numpy as np
 import pytest
 
-from airfoileditor.model.nf_driver import Airfoil_As_CST, Neuralfoil_Evaluator
+from airfoileditor.model.nf_driver import Airfoil_As_CST, Neuralfoil_Evaluator, N_BL_POINTS
 from airfoileditor.model.polar_dto import Polar_File_Meta
 
 
@@ -298,6 +298,108 @@ def test_T1_real_neuralfoil_retains_fixed_re_alpha_sweep():
     np.testing.assert_array_equal([row.alpha for row in result.rows], alpha)
     np.testing.assert_allclose([row.cl for row in result.rows], direct["CL"])
     np.testing.assert_allclose([row.cd for row in result.rows], direct["CD"])
+
+
+def test_T1_batch_evaluates_multiple_reynolds_in_one_call(monkeypatch):
+    calls = []
+
+    def predict(**kwargs):
+        alpha = np.asarray(kwargs["alpha"])
+        reynolds = np.asarray(kwargs["Re"])
+        calls.append((alpha, reynolds))
+        n = len(alpha)
+        result = {
+            "analysis_confidence": np.ones(n),
+            "CL": alpha * 0.01 + reynolds * 1e-6,
+            "CD": np.full(n, 0.02),
+            "CM": np.zeros(n),
+            "Top_Xtr": np.ones(n),
+            "Bot_Xtr": np.ones(n),
+        }
+        for i in range(N_BL_POINTS):
+            result[f"upper_bl_ue/vinf_{i}"] = np.ones(n)
+            result[f"lower_bl_ue/vinf_{i}"] = np.ones(n)
+        return result
+
+    monkeypatch.setattr("airfoileditor.model.nf_driver.get_aero_from_kulfan_parameters", predict)
+    foil = Airfoil_As_CST("dummyname", np.full(8, 0.15), np.full(8, -0.15), 0.0, 0.0)
+    metas = [
+        Polar_File_Meta(polar_type="T1", spec_var="alpha", re=re, ncrit=7.0,
+                        val_range=(-2.0, 2.0, 2.0), auto_range=False)
+        for re in (100_000, 200_000)
+    ]
+
+    results = Neuralfoil_Evaluator.get_polar_data_sets(
+        foil, metas, model_size="small", min_confidence=None)
+
+    assert len(calls) == 1
+    np.testing.assert_array_equal(calls[0][0], [-2.0, 0.0, 2.0, -2.0, 0.0, 2.0])
+    np.testing.assert_array_equal(calls[0][1],
+                                  [100_000, 100_000, 100_000, 200_000, 200_000, 200_000])
+    assert [result.meta.re for result in results] == [100_000, 200_000]
+    np.testing.assert_allclose([row.cl for row in results[0].rows], [0.08, 0.1, 0.12])
+    np.testing.assert_allclose([row.cl for row in results[1].rows], [0.18, 0.2, 0.22])
+
+
+def test_T1_batch_rejects_incompatible_settings(monkeypatch):
+    called = False
+
+    def predict(**kwargs):
+        nonlocal called
+        called = True
+
+    monkeypatch.setattr("airfoileditor.model.nf_driver.get_aero_from_kulfan_parameters", predict)
+    foil = Airfoil_As_CST("dummyname", np.full(8, 0.15), np.full(8, -0.15), 0.0, 0.0)
+    metas = [
+        Polar_File_Meta(polar_type="T1", spec_var="alpha", re=100_000, ncrit=7.0),
+        Polar_File_Meta(polar_type="T1", spec_var="alpha", re=200_000, ncrit=9.0),
+    ]
+
+    with pytest.raises(RuntimeError, match="share all settings except Re"):
+        Neuralfoil_Evaluator.get_polar_data_sets(foil, metas)
+
+    assert not called
+
+
+@pytest.mark.skipif(not Neuralfoil_Evaluator.ready, reason="NeuralFoil unavailable")
+def test_T1_real_batch_matches_individual_evaluations():
+    foil = Airfoil_As_CST("dummyname", np.full(8, 0.15), np.full(8, -0.15), 0.0, 0.0)
+    metas = [
+        Polar_File_Meta(polar_type="T1", spec_var="alpha", re=re, ncrit=7.0,
+                        val_range=(-2.0, 2.0, 2.0), auto_range=False)
+        for re in (100_000, 200_000)
+    ]
+
+    batch = Neuralfoil_Evaluator.get_polar_data_sets(
+        foil, metas, model_size="small", min_confidence=None)
+    individual = [
+        Neuralfoil_Evaluator.get_polar_data_set(
+            foil, meta, model_size="small", min_confidence=None)
+        for meta in metas
+    ]
+
+    for batch_result, single_result in zip(batch, individual):
+        for column in ("alpha", "cl", "cd", "cm", "xtrt", "xtrb"):
+            np.testing.assert_allclose(
+                [getattr(row, column) for row in batch_result.rows],
+                [getattr(row, column) for row in single_result.rows])
+
+
+def test_T1_batch_does_not_accept_t2(monkeypatch):
+    called = False
+
+    def predict(**kwargs):
+        nonlocal called
+        called = True
+
+    monkeypatch.setattr("airfoileditor.model.nf_driver.get_aero_from_kulfan_parameters", predict)
+    foil = Airfoil_As_CST("dummyname", np.full(8, 0.15), np.full(8, -0.15), 0.0, 0.0)
+    meta = Polar_File_Meta(polar_type="T2", spec_var="cl", re=100_000)
+
+    with pytest.raises(RuntimeError, match="supports T1 polars only"):
+        Neuralfoil_Evaluator.get_polar_data_sets(foil, [meta])
+
+    assert not called
 
 
 @pytest.mark.parametrize("step", [1.0, 0.5])

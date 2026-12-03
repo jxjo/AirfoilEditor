@@ -8,10 +8,12 @@ Tests of loading / generating polars of a list of airfoils - Polar_Set.load_or_g
 import time
 
 import pytest
+from dataclasses import replace
 
 from airfoileditor.model.airfoil            import Airfoil
 from airfoileditor.model.airfoil_examples   import Example, Root_Example, Tip_Example
-from airfoileditor.model.polar_set          import Polar_Set, Polar_Task, Polar_Definition
+from airfoileditor.model.polar_dto          import Polar_Data_Row, Polar_Data_Set
+from airfoileditor.model.polar_set          import Polar_Set, Polar_Task, Polar_Task_Xfoil, Polar_Task_NeuralFoil, Polar_Definition
 from airfoileditor.model.xo2_driver         import Worker
 
 
@@ -22,6 +24,25 @@ def _polar_def (re=300000, ncrit=7.0) -> Polar_Definition:
     polar_def.set_re (re)
     polar_def.set_ncrit (ncrit)
     return polar_def
+
+
+def _neuralfoil_polar_def (re=300000, ncrit=7.0) -> Polar_Definition:
+    """A NeuralFoil T1 polar definition."""
+    polar_def = _polar_def (re=re, ncrit=ncrit)
+    polar_def.set_is_neuralfoil (True)
+    return polar_def
+
+
+def _nf_batch_stub (calls : list):
+    """ stub for Neuralfoil_Evaluator.get_polar_data_sets - records metas of each call"""
+
+    def get_batch (cls, airfoil_as_cst, metas, model_size, min_confidence=0.5):
+        calls.append (metas)
+        return [Polar_Data_Set (meta=replace (meta, source="neuralfoil", nf_model_size=model_size),
+                                rows=[Polar_Data_Row (0.0, 0.1, 0.01, None, 0.0, 1.0, 1.0)])
+                for meta in metas]
+
+    return get_batch
 
 
 def _airfoils (dir : str, polar_defs : list, n=2) -> list[Airfoil]:
@@ -122,6 +143,181 @@ class Test_Load_Or_Generate:
         airfoils[0].polarSet.load_or_generate_polars ()
 
         assert len (Polar_Task.get_instances ()) == 1
+
+
+    def test_compatible_neuralfoil_polars_are_loaded_as_one_batch (self, monkeypatch):
+        calls = []
+
+        def get_batch(cls, airfoil_as_cst, metas, model_size, min_confidence=0.5):
+            calls.append ((metas, model_size))
+            return [
+                Polar_Data_Set (
+                    meta=replace (meta, source="neuralfoil", nf_model_size=model_size),
+                    rows=[Polar_Data_Row (0.0, 0.1, 0.01, None, 0.0, 1.0, 1.0)])
+                for meta in metas
+            ]
+
+        monkeypatch.setattr (
+            "airfoileditor.model.polar_set.Neuralfoil_Evaluator.get_polar_data_sets",
+            classmethod (get_batch))
+        polar_set = Polar_Set (None, _neuralfoil_polar_def (100_000))
+        grid = polar_set.ensure_re_values (
+            polar_set.polars[0], [100_000, 200_000])
+
+        polar_set.load_or_generate_polars (only_polars=grid)
+
+        assert len (calls) == 1
+        assert [meta.re for meta in calls[0][0]] == [100_000, 200_000]
+        assert all (polar.isLoaded and not polar.error_occurred for polar in polar_set.polars)
+
+
+    def test_incompatible_neuralfoil_polars_use_separate_batches (self, monkeypatch):
+        calls = []
+
+        def get_batch(cls, airfoil_as_cst, metas, model_size, min_confidence=0.5):
+            calls.append (metas)
+            return [
+                Polar_Data_Set (
+                    meta=replace (meta, source="neuralfoil", nf_model_size=model_size),
+                    rows=[Polar_Data_Row (0.0, 0.1, 0.01, None, 0.0, 1.0, 1.0)])
+                for meta in metas
+            ]
+
+        monkeypatch.setattr (
+            "airfoileditor.model.polar_set.Neuralfoil_Evaluator.get_polar_data_sets",
+            classmethod (get_batch))
+        polar_set = Polar_Set (None, [
+            _neuralfoil_polar_def (100_000, ncrit=7.0),
+            _neuralfoil_polar_def (200_000, ncrit=7.0),
+            _neuralfoil_polar_def (300_000, ncrit=9.0),
+            _neuralfoil_polar_def (400_000, ncrit=9.0),
+        ])
+
+        polar_set.load_or_generate_polars ()
+
+        assert [[meta.re for meta in call] for call in calls] == \
+               [[100_000, 200_000], [300_000, 400_000]]
+
+
+    def test_neuralfoil_batch_failure_marks_each_polar (self, monkeypatch):
+        def get_batch(cls, airfoil_as_cst, metas, model_size, min_confidence=0.5):
+            raise RuntimeError ("batch failed")
+
+        monkeypatch.setattr (
+            "airfoileditor.model.polar_set.Neuralfoil_Evaluator.get_polar_data_sets",
+            classmethod (get_batch))
+        polar_set = Polar_Set (None, [
+            _neuralfoil_polar_def (100_000),
+            _neuralfoil_polar_def (200_000),
+        ])
+
+        polar_set.load_or_generate_polars ()
+
+        assert all (polar.error_reason == "batch failed" for polar in polar_set.polars)
+
+
+    def test_factory_creates_task_per_backend (self, tmp_path, no_worker_run):
+
+        airfoils = _airfoils (str(tmp_path), [_polar_def (), _neuralfoil_polar_def ()], n=1)
+        xfoil_polar, nf_polar = airfoils[0].polarSet.polars
+
+        assert isinstance (Polar_Task.create (xfoil_polar), Polar_Task_Xfoil)
+        assert isinstance (Polar_Task.create (nf_polar),    Polar_Task_NeuralFoil)
+        assert len (Polar_Task.instances) == 1                      # only the async task is registered
+
+
+    def test_xfoil_task_passes_all_polars_to_worker (self, tmp_path, monkeypatch):
+
+        calls = []
+        monkeypatch.setattr (Worker, "generate_polar", lambda self, *args, **kwargs: calls.append ((args, kwargs)))
+        monkeypatch.setattr (Worker, "isRunning", lambda self: True)
+
+        airfoils = _airfoils (str(tmp_path), [_polar_def (re=300000), _polar_def (re=400000)], n=1)
+
+        Polar_Set.load_or_generate (airfoils)
+
+        assert len (calls) == 1
+        args, kwargs = calls[0]
+        assert args[0] == airfoils[0].polarSet.airfoil_pathFileName_abs
+        assert args[2] == [300000, 400000]
+        assert args[4] == 7.0
+        assert kwargs["flap_angle"] == [] and kwargs["x_flap"] is None and kwargs["run_async"]
+
+
+    def test_mixed_backends_use_separate_tasks (self, tmp_path, monkeypatch):
+        """ Xfoil polars go to an async Worker task, NeuralFoil polars are loaded synchronously"""
+
+        started = []
+        monkeypatch.setattr (Polar_Task_Xfoil, '_execute', lambda self: started.append (self))
+        monkeypatch.setattr (
+            "airfoileditor.model.polar_set.Neuralfoil_Evaluator.get_polar_data_sets",
+            classmethod (_nf_batch_stub ([])))
+
+        airfoils = _airfoils (str(tmp_path), [_polar_def (re=300000), _neuralfoil_polar_def (re=400000)], n=1)
+        polar_set = airfoils[0].polarSet
+        xfoil_polar, nf_polar = polar_set.polars
+
+        Polar_Set.load_or_generate (airfoils)
+
+        assert nf_polar.isLoaded and not nf_polar.error_occurred
+        assert not xfoil_polar.isLoaded
+
+        tasks = Polar_Task.get_instances ()                         # only the async Xfoil task is registered
+        assert tasks == started
+        assert [task._polars for task in tasks] == [[xfoil_polar]]
+
+
+    def test_neuralfoil_needs_no_worker_and_no_airfoil_file (self, monkeypatch):
+
+        def fail (*args, **kwargs):
+            raise AssertionError ("must not be called for NeuralFoil")
+
+        monkeypatch.setattr (Polar_Task_Xfoil, '_execute', fail)
+        monkeypatch.setattr (Polar_Set, 'airfoil_ensure_being_saved', fail)
+        monkeypatch.setattr (
+            "airfoileditor.model.polar_set.Neuralfoil_Evaluator.get_polar_data_sets",
+            classmethod (_nf_batch_stub ([])))
+
+        airfoil = Example ()
+        airfoil.set_polarSet (Polar_Set (airfoil, polar_def=[_neuralfoil_polar_def ()]))
+
+        Polar_Set.load_or_generate ([airfoil])
+
+        assert airfoil.polarSet.polars[0].isLoaded
+        assert not Polar_Task.instances
+
+
+    def test_neuralfoil_polars_of_different_airfoils_use_separate_batches (self, monkeypatch):
+
+        calls = []
+        monkeypatch.setattr (
+            "airfoileditor.model.polar_set.Neuralfoil_Evaluator.get_polar_data_sets",
+            classmethod (_nf_batch_stub (calls)))
+
+        airfoils = [Example (), Root_Example ()]                    # unsaved - no file path to distinguish
+        for airfoil in airfoils:
+            airfoil.set_polarSet (Polar_Set (airfoil, polar_def=[_neuralfoil_polar_def (100_000),
+                                                                 _neuralfoil_polar_def (200_000)]))
+
+        Polar_Set.load_or_generate (airfoils)
+
+        assert [[meta.re for meta in metas] for metas in calls] == [[100_000, 200_000]] * 2
+        assert all (p.isLoaded for a in airfoils for p in a.polarSet.polars)
+
+
+    def test_neuralfoil_incomplete_batch_marks_each_polar (self, monkeypatch):
+
+        def get_batch (cls, airfoil_as_cst, metas, model_size, min_confidence=0.5):
+            return _nf_batch_stub ([]) (cls, airfoil_as_cst, metas[:1], model_size)
+
+        monkeypatch.setattr (
+            "airfoileditor.model.polar_set.Neuralfoil_Evaluator.get_polar_data_sets",
+            classmethod (get_batch))
+        polar_set = Polar_Set (None, [_neuralfoil_polar_def (100_000), _neuralfoil_polar_def (200_000)])
+
+        polar_set.load_or_generate_polars ()
+
+        assert all (polar.error_occurred for polar in polar_set.polars)
 
 
     @pytest.mark.slow                       # vscode: activate in settings.json
