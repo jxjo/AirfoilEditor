@@ -334,7 +334,10 @@ class Panel_Airfoils (Edit_Panel):
 
         for airfoil in self.airfoil_designs:
             if airfoil.fileName == fileName:
-                self.app_model.set_airfoil (airfoil)
+                if self.app_model.is_case_optimize:
+                    self.app_model.set_optimization_design (airfoil)
+                else:
+                    self.app_model.set_airfoil (airfoil)
                 break
 
 

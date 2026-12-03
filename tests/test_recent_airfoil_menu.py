@@ -10,6 +10,17 @@ from airfoileditor.base.app_utils import Recent_Files, Settings
 from airfoileditor.model.airfoil import Airfoil
 from airfoileditor.model.airfoil_examples import Example, Root_Example
 from airfoileditor.ui.ae_widgets import Airfoil_Select_Open_Widget, QFileDialog, MessageBox
+from airfoileditor.ui.ae_widgets import get_airfoil_fileNames_sameDir
+
+
+def test_airfoil_files_are_sorted_naturally(tmp_path):
+    names = ["JX-MT-100.dat", "JX-MT-9.dat", "JX-MT-30.dat", "JX-MT-2.dat"]
+    for name in names:
+        (tmp_path / name).touch()
+
+    assert get_airfoil_fileNames_sameDir(str(tmp_path)) == [
+        "JX-MT-2.dat", "JX-MT-9.dat", "JX-MT-30.dat", "JX-MT-100.dat"
+    ]
 
 
 @pytest.fixture

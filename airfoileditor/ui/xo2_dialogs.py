@@ -440,15 +440,15 @@ class Xo2_New_Dialog (Dialog_Modal):
                      obj=lambda: self.thickness, prop=GeoTarget_Definition.optValue,
                      hide=lambda: not self.thickness)
         r += 1
-        CheckBox    (l,r,c+1, text="Reflexed (reversal on top side)", colSpan=2, 
+        CheckBox    (l,r,c+1, text="Reflexed (reversal on top side)", colSpan=3, 
                      get=lambda: self.curvature.max_curv_reverse_top == 1,
                      set=lambda x: self.curvature.set_max_curv_reverse_top(x),
-                            hide=lambda: not self.airfoil_seed.isReflexed)
+                     hide=lambda: not self.airfoil_seed.isReflexed)
         r += 1
-        CheckBox    (l,r,c+1, text="Rearloaded (reversal on bottom)", colSpan=3,   
+        CheckBox    (l,r,c+1, text="Rearloaded (reversal on bottom side)", colSpan=3,   
                      get=lambda: self.curvature.max_curv_reverse_bot == 1,
                      set=lambda x: self.curvature.set_max_curv_reverse_bot(x),
-                            hide=lambda: not self.airfoil_seed.isRearLoaded)
+                     hide=lambda: not self.airfoil_seed.isRearLoaded)
 
         r += 1
         l.setRowStretch (r,5)

@@ -9,6 +9,7 @@ Handle Airfoil UI operations like Open and Select
 
 import os
 import fnmatch        
+import re
 from pathlib                    import Path
 from html                       import escape
 
@@ -116,9 +117,15 @@ def get_airfoil_fileNames_sameDir (airfoil_or_dir : Airfoil | str | None) -> lis
         cst_files = fnmatch.filter(os.listdir(airfoil_dir), '*.cst')
         hh_files  = fnmatch.filter(os.listdir(airfoil_dir), '*.hicks')
         airfoil_files = dat_files + bez_files + bsp_files + cst_files + hh_files
-        return sorted (airfoil_files, key=str.casefold)
+        return sorted (airfoil_files, key=_natural_sort_key)
     else:
         return []
+
+
+def _natural_sort_key (file_name: str) -> list[str | int]:
+    """Sort filename digit groups numerically, as in Windows Explorer."""
+    return [int(part) if part.isdigit() else part.casefold()
+            for part in re.split (r'(\d+)', file_name)]
 
 
 def get_next_airfoil_in_dir (anAirfoil : Airfoil, example_if_none=False) -> Airfoil: 

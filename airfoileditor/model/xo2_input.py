@@ -390,22 +390,27 @@ class Input_File:
 
         if isinstance (airfoil, Airfoil): 
             self.nml_optimization_options.set_airfoil_file(airfoil.pathFileName)
-
-            if airfoil.isBezierBased:
-
-                # if seed is bezier, init shape Bezier with number of control points of seed 
-                #   as Xo2 will do it 
-                geo : Geometry_Bezier = airfoil.geo
-                ncp_top = geo.upper.ncp
-                ncp_bot = geo.lower.ncp
-                self.nml_bezier_options.set_ncp_top (ncp_top)
-                self.nml_bezier_options.set_ncp_bot (ncp_bot)
-
-        elif isinstance (airfoil, str):
+        else:
             self.nml_optimization_options.set_airfoil_file(airfoil)
 
         # reset existing Airfoil - will be re-created 
         self._airfoil_seed = None
+
+        # if seed is bezier, init shape Bezier with number of control points of seed as Xo2 will do it 
+        if self.airfoil_seed.isBezierBased:
+
+            geo : Geometry_Bezier = self.airfoil_seed.geo
+            ncp_top = geo.upper.ncp
+            ncp_bot = geo.lower.ncp
+            self.nml_bezier_options.set_ncp_top (ncp_top)
+            self.nml_bezier_options.set_ncp_bot (ncp_bot)
+
+        # init reversals 
+        if self.airfoil_seed.isReflexed:
+            self.nml_curvature.set_max_curv_reverse_top (1)
+
+        if self.airfoil_seed.isRearLoaded:
+            self.nml_curvature.set_max_curv_reverse_bot (1)
 
         # Keep active constraints within current effective limits of new seed settings.
         self.nml_constraints.revalidate_to_seed()
