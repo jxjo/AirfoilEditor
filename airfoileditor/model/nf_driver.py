@@ -98,7 +98,7 @@ class Neuralfoil_Evaluator:
                             airfoil_as_cst: Airfoil_As_CST,
                             meta: Polar_File_Meta,
                             model_size: str = MODEL_SIZE_DEFAULT,
-                            min_confidence: float = MIN_CONFIDENCE) -> Polar_Data_Set:
+                            min_confidence: float | None = MIN_CONFIDENCE) -> Polar_Data_Set:
         """Evaluate a polar for an airfoil defined by its Kulfan (CST) parameters.
 
         T1 retains the fixed-Re alpha sweep. T2 solves a positive-cl sweep with
@@ -115,39 +115,136 @@ class Neuralfoil_Evaluator:
         Returns:
             Polar_Data_Set with source="neuralfoil" and nf_confidence per row.
         """
+        if meta.polar_type != "T2":
+            return cls.get_polar_data_sets (
+                airfoil_as_cst, [meta], model_size=model_size,
+                min_confidence=min_confidence)[0]
+
         if not cls.ready:
             raise RuntimeError ("NeuralFoil core is not available")
 
         t0 = time.perf_counter ()
 
-        kulfan_parameters = {
+        kulfan_parameters = cls._kulfan_parameters (airfoil_as_cst)
+        alpha_arr, predict = cls._predict_T2 (kulfan_parameters, meta, model_size)
+
+        result = cls._build_data_set (
+            airfoil_as_cst, meta, model_size, min_confidence, alpha_arr, predict)
+
+        logger.info (f"NeuralFoil '{model_size}': Evaluated {airfoil_as_cst.filename} "
+                     f"(Re {int(meta.re/1000)}k) in "
+                     f"{(time.perf_counter()-t0)*1000:.0f} ms")
+
+        return result
+
+
+    @classmethod
+    def get_polar_data_sets (cls,
+                             airfoil_as_cst: Airfoil_As_CST,
+                             metas: list[Polar_File_Meta],
+                             model_size: str = MODEL_SIZE_DEFAULT,
+                             min_confidence: float | None = MIN_CONFIDENCE) -> list[Polar_Data_Set]:
+        """Evaluate compatible T1 Reynolds numbers in one vectorized NeuralFoil call.
+
+        All metadata except Reynolds number must be identical. Results preserve the
+        input order, so callers can map each dataset back to its existing polar.
+        """
+        if not cls.ready:
+            raise RuntimeError ("NeuralFoil core is not available")
+        if not metas:
+            return []
+        if any (meta.polar_type == "T2" for meta in metas):
+            raise RuntimeError ("Batched NeuralFoil evaluation supports T1 polars only")
+
+        first_meta = metas[0]
+        batch_key  = cls.t1_batch_key (first_meta)
+        if any (cls.t1_batch_key (meta) != batch_key for meta in metas[1:]):
+            raise RuntimeError ("Batched NeuralFoil polars must share all settings except Re")
+        if any (meta.re is None or not np.isfinite (meta.re) or meta.re <= 0.0
+                for meta in metas):
+            raise RuntimeError ("NeuralFoil T1 requires a positive Reynolds number")
+
+        if first_meta.auto_range:
+            step = first_meta.val_range[2] if first_meta.val_range is not None else 0.5
+            alpha_arr = np.arange (cls.ALPHA_AUTO_MIN, cls.ALPHA_AUTO_MAX + step * 0.5, step)
+        else:
+            alpha_arr = cls._alpha_from_meta (first_meta)
+        alpha_arr = np.round (alpha_arr, 4)
+
+        t0 = time.perf_counter ()
+        n_points = len (alpha_arr)
+        re_values = np.asarray ([meta.re for meta in metas], dtype=float)
+        if len (metas) == 1:
+            alpha_batch = alpha_arr
+            re_batch = re_values[0]
+        else:
+            alpha_batch = np.tile (alpha_arr, len (metas))
+            re_batch = np.repeat (re_values, n_points)
+
+        # NeuralFoil flattens all outputs case-major, so each consecutive
+        # alpha-length slice belongs to one Reynolds-number dataset.
+        predict = get_aero_from_kulfan_parameters (
+            kulfan_parameters = cls._kulfan_parameters (airfoil_as_cst),
+            alpha             = alpha_batch,
+            Re                = re_batch,
+            n_crit            = first_meta.ncrit if first_meta.ncrit is not None else 9.0,
+            xtr_upper         = first_meta.xtript if first_meta.xtript is not None else 1.0,
+            xtr_lower         = first_meta.xtripb if first_meta.xtripb is not None else 1.0,
+            model_size        = model_size,
+        )
+
+        results = []
+        total_points = n_points * len (metas)
+        for index, meta in enumerate (metas):
+            start = index * n_points
+            prediction = cls._slice_prediction (predict, start, start + n_points, total_points)
+            results.append (cls._build_data_set (
+                airfoil_as_cst, meta, model_size, min_confidence,
+                alpha_arr.copy (), prediction))
+
+        re_label = ", ".join (f"{int(meta.re / 1000)}k" for meta in metas)
+        logger.info (f"NeuralFoil '{model_size}': Evaluated {airfoil_as_cst.filename} "
+                     f"(Re {re_label}) in {(time.perf_counter()-t0)*1000:.0f} ms")
+
+        return results
+
+
+    @staticmethod
+    def _kulfan_parameters (airfoil_as_cst: Airfoil_As_CST) -> dict:
+        """Return the NeuralFoil core parameter dictionary."""
+        return {
             "upper_weights"      : airfoil_as_cst.upper_weights,
             "lower_weights"      : airfoil_as_cst.lower_weights,
             "leading_edge_weight": airfoil_as_cst.le_weight,
             "TE_thickness"       : airfoil_as_cst.te_thickness,
         }
 
-        if meta.polar_type == "T2":
-            alpha_arr, predict = cls._predict_T2 (kulfan_parameters, meta, model_size)
-        else:
-            if meta.auto_range:
-                step      = meta.val_range[2] if meta.val_range is not None else 0.5
-                alpha_arr = np.arange (cls.ALPHA_AUTO_MIN, cls.ALPHA_AUTO_MAX + step * 0.5, step)
-            else:
-                alpha_arr = Neuralfoil_Evaluator._alpha_from_meta (meta)
+    @staticmethod
+    def t1_batch_key (meta: Polar_File_Meta) -> tuple:
+        """Return settings that must match within one T1 vectorized batch."""
+        return (meta.polar_type, meta.ma, meta.ncrit, meta.xtript, meta.xtripb,
+                meta.flap_angle, meta.x_flap, meta.y_flap, meta.y_flap_spec,
+                meta.spec_var, meta.val_range, meta.auto_range)
 
-            alpha_arr = np.round (alpha_arr, 4)                      # ensure no decimal artifacts
 
-            predict = get_aero_from_kulfan_parameters (
-                kulfan_parameters = kulfan_parameters,
-                alpha             = alpha_arr,
-                Re                = meta.re,
-                n_crit            = meta.ncrit if meta.ncrit is not None else 9.0,
-                xtr_upper         = meta.xtript if meta.xtript is not None else 1.0,
-                xtr_lower         = meta.xtripb if meta.xtripb is not None else 1.0,
-                model_size        = model_size,
-            )
+    @staticmethod
+    def _slice_prediction (predict: dict, start: int, end: int,
+                           n_total: int) -> dict:
+        """Slice case-vectorized prediction values, preserving scalar metadata."""
+        return {
+            key: (value[start:end]
+                  if isinstance (value, np.ndarray) and value.ndim > 0
+                  and value.shape[0] == n_total
+                  else value)
+            for key, value in predict.items ()
+        }
 
+
+    @classmethod
+    def _build_data_set (cls, airfoil_as_cst: Airfoil_As_CST, meta: Polar_File_Meta,
+                         model_size: str, min_confidence: float | None,
+                         alpha_arr: np.ndarray, predict: dict) -> Polar_Data_Set:
+        """Apply output masks and convert one NeuralFoil prediction to a dataset."""
         result_meta = Polar_File_Meta (
             source        = "neuralfoil",
             polar_type    = meta.polar_type,
@@ -159,6 +256,7 @@ class Neuralfoil_Evaluator:
             flap_angle    = meta.flap_angle,
             x_flap        = meta.x_flap,
             y_flap        = meta.y_flap,
+            y_flap_spec   = meta.y_flap_spec,
             spec_var      = meta.spec_var,
             val_range     = meta.val_range,
             auto_range    = meta.auto_range,
@@ -167,7 +265,7 @@ class Neuralfoil_Evaluator:
 
         # mask out points with low NeuralFoil confidence
         if min_confidence is not None:
-            alpha_arr, predict = Neuralfoil_Evaluator._apply_confidence_mask (alpha_arr, predict, min_confidence)
+            alpha_arr, predict = cls._apply_confidence_mask (alpha_arr, predict, min_confidence)
 
         # apply derotation angle to the meta if the airfoil was derotated to normalize (flapped airfoil)
         if airfoil_as_cst.derotation_angle != 0.0:
@@ -176,17 +274,12 @@ class Neuralfoil_Evaluator:
 
         # apply auto_range mask to trim the polar to the interesting region between stalls
         if meta.auto_range and meta.polar_type != "T2":
-            alpha_arr, predict = Neuralfoil_Evaluator._apply_auto_range_mask (alpha_arr, predict)
+            alpha_arr, predict = cls._apply_auto_range_mask (alpha_arr, predict)
 
-        # build DTO rows from NeuralFoil prediction dict
-        result =  Polar_Data_Set (
+        return Polar_Data_Set (
             meta = result_meta,
-            rows = Neuralfoil_Evaluator._build_rows (predict, alpha_arr),
+            rows = cls._build_rows (predict, alpha_arr),
         )
-
-        logger.info (f"NeuralFoil '{model_size}': Evaluated {airfoil_as_cst.filename} (Re {int(meta.re/1000)}k) in {(time.perf_counter()-t0)*1000:.0f} ms")
-
-        return result
 
 
     @classmethod
