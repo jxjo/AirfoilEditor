@@ -30,7 +30,7 @@ from ..model.airfoil_examples   import Example
 
 import logging
 logger = logging.getLogger(__name__)
-# logger.setLevel(logging.WARNING)
+# logger.setLevel(logging.DEBUG)
 
 MODE_BUTTON_WIDTH = 100
 MODE_SECONDARY_BUTTON_WIDTH = 80

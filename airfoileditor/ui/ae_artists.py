@@ -821,12 +821,33 @@ class Airfoil_Artist (Artist):
 
     def __init__ (self, *args, 
                   show_points = False,
+                  show_data = False,
+                  value_colors_fn = None,
                   **kwargs):
 
         self._show_points = show_points is True         # show coordinate points
+        self._show_data   = show_data is True           # show data table instead of legend
+        self._value_colors_fn = value_colors_fn         # fn(airfoil) -> (thickness_color, camber_color)
         self._show_airfoils_refs_scaled = True          # show reference airfoils scaled 
 
         super().__init__ (*args, **kwargs)
+
+
+    @property
+    def show_legend (self) -> bool:
+        """ legend is replaced by data table if show_data"""
+        return super().show_legend and not self.show_data
+
+
+    @property
+    def show_data (self) -> bool:
+        """ show airfoil data in a table instead of the legend"""
+        return self._show_data
+
+    def set_show_data (self, aBool : bool):
+        """ user switch to show data table"""
+        self._show_data = aBool is True
+        self.refresh()
 
 
     @property
@@ -866,9 +887,12 @@ class Airfoil_Artist (Artist):
         # are there many airfoils - one of them is DESIGN? 
 
         there_is_design     = any(a.usedAsDesign for a in airfoils) 
+        colors : list[QColor | None] = []
 
         for iair, airfoil in enumerate (airfoils):
-            if (airfoil.isLoaded):
+            if not airfoil.isLoaded:
+                colors.append (None)
+            else:
 
                 # no legend if it is only one airfoil 
                 if len(airfoils) == 1:
@@ -880,6 +904,7 @@ class Airfoil_Artist (Artist):
 
                 color = _color_airfoil (airfoils, airfoil)
                 if color is None: color = color_palette [iair]
+                colors.append (color)
 
                 # default 
                 width   = 1
@@ -947,8 +972,82 @@ class Airfoil_Artist (Artist):
                 if len(airfoils) == 1: 
                     self._plot_reflexed_rearloaded (airfoil, color)
 
+        self._update_data_table (airfoils, colors)
+
         # show help message 
         self.set_help_message ("Click on an airfoil to show its key values")
+
+
+    def _update_data_table (self, airfoils : list[Airfoil], colors : list[QColor | None]):
+        """ show or clear the airfoil data table in the shared legend"""
+
+        table_html = self._data_table_html (airfoils, colors) if self.show_data else None
+        if table_html is not None:
+            legend = self._ensure_legend()
+            if not isinstance (legend, Legend_With_Header):
+                raise TypeError ("Airfoil data tables require a Legend_With_Header")
+            legend.set_header_html (table_html, color=QColor(self.COLOR_NORMAL),
+                                   size=f"{self.SIZE_NORMAL}pt")
+            legend.adjust_row_heights ()
+        elif isinstance (self._pi.legend, Legend_With_Header):
+            self._pi.legend.set_header_html (None)
+
+
+    def _data_table_html (self, airfoils : list[Airfoil], colors : list[QColor | None]) -> str | None:
+        """ return an HTML table with geometry data of airfoils"""
+
+        cell_style = "padding-right: 10px; padding-top: 3px; padding-bottom: 3px"
+
+        def cell (text: str, column: int, color: str | None = None, align="right", colspan=1) -> str:
+            style = cell_style
+            if column in (3, 5):
+                style += "; padding-left: 10px"                     # separate value groups
+            if color is not None:
+                style += f"; color: {color}"
+            span = f" colspan='{colspan}'" if colspan > 1 else ""
+            return f"<td{span} align='{align}' style='{style}'>{html.escape(text)}</td>"
+
+        def color_name (color) -> str | None:
+            return color.name(QColor.NameFormat.HexArgb) if isinstance (color, QColor) else color
+
+        show_name = len(airfoils) > 1                               # like legend - no name if only one airfoil
+
+        rows = []
+        for airfoil, color in zip (airfoils, colors):
+            if color is None or not airfoil.geo.max_thick:          # not loaded or no geometry (strak)
+                continue
+
+            thick_color, camb_color = self._value_colors_fn (airfoil) if self._value_colors_fn else (None, None)
+
+            geo = airfoil.geo
+            name  = cell (_label_airfoil (airfoils, airfoil), 0, color.name(), align="left") if show_name else ""
+            cells = (name
+                     + cell (f"{geo.max_thick:.2%}",            1, color_name (thick_color))
+                     + cell (f"{geo.max_thick_x:.1%}",          2)
+                     + cell (f"{geo.max_camb:.2%}",             3, color_name (camb_color))
+                     + cell (f"{geo.max_camb_x:.1%}",           4)
+                     + cell (f"{geo.curvature.at_le:.0f}",      5)
+                     + cell (f"{geo.curvature.max_te:.0f}",     6))
+            rows.append (f"<tr>{cells}</tr>")
+
+        if not rows:
+            return None
+
+        group_headers = []
+        if show_name:
+            group_headers.append (cell ("", 0, self.COLOR_LEGEND, align="left"))
+        group_headers.extend ((
+            cell ("Thickness", 1, self.COLOR_LEGEND, align="center", colspan=2),
+            cell ("Camber", 3, self.COLOR_LEGEND, align="center", colspan=2),
+            cell ("Curvature", 5, self.COLOR_LEGEND, align="center", colspan=2),
+        ))
+
+        headers = ("", "Max", "x/c", "Max", "x/c", "LE", "TE")
+        header_cells = "".join (cell (header, i, self.COLOR_LEGEND, align="center")
+                                for i, header in enumerate (headers)
+                                if show_name or i > 0)
+        header_rows = "<tr>" + "".join (group_headers) + "</tr><tr>" + header_cells + "</tr>"
+        return '<table cellspacing="0" cellpadding="0">' + header_rows + "".join (rows) + "</table>"
 
 
     def _plot_and_connect (self, airfoil: Airfoil, *args, **kwargs) -> pg.PlotDataItem:

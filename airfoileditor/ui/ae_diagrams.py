@@ -614,7 +614,6 @@ class Item_Airfoil (Diagram_Item):
 
         self._stretch_y         = False                 # show y stretched 
         self._stretch_y_factor  = 3                     # factor to stretch 
-        self._geo_info_item     = None                  # item to show geometry info on plot
         self._show_curvature_comb = False               # show curvature comb
         self._show_control_points = True                # show control points of Bezier or B-spline airfoils
         self._show_deviation    = False                 # show deviation to target line for Bezier or B-spline airfoils
@@ -645,7 +644,7 @@ class Item_Airfoil (Diagram_Item):
         self.app_model.sig_paneling_mode.connect            (self._on_paneling_mode)
         self.app_model.sig_blend_mode.connect               (self._on_blend_mode)
 
-        self.app_model.sig_xo2_new_design.connect           (self._on_new_design)
+        self.app_model.sig_xo2_new_design.connect           (self.refresh)
 
 
     @property
@@ -734,15 +733,6 @@ class Item_Airfoil (Diagram_Item):
         # refresh section panel and all artists
         self.refresh()
 
-        
-    def _on_new_design (self):
-        """ slot to handle new design airfoil created signal """
-
-        # update airfoil geometry info on plot
-        self._plot_geo_info (refresh_airfoil=True)
-
-        self.refresh()
-
 
     @property 
     def design_opPoints (self) -> OpPoint_Result:
@@ -776,15 +766,6 @@ class Item_Airfoil (Diagram_Item):
             return geoTargets[self.iDesign]
         except:
             pass
-
-    @property
-    def geoTarget_defs (self) -> list:
-        """ Xo2 geo target definitions"""
-
-        if isinstance (self.case, Case_Optimize):
-            return self.case.input_file.nml_geometry_targets.geoTarget_defs
-        else:
-            return [] 
 
     @property
     def geo_constraints (self) -> list:
@@ -847,20 +828,8 @@ class Item_Airfoil (Diagram_Item):
         self._bspline_artist.set_show (aBool)
         self._cst_artist.set_show (aBool)
 
-    @override
-    def resizeEvent(self, ev):
-        """ handle resize event of self - ensure geometry info item is removed"""
-
-        # will remove geo info if not enough height - or show it again if enough height        
-        self._plot_geo_info (refresh_airfoil=False)             
-
-        super().resizeEvent (ev)
-
-
-    def _geo_info_as_html (self, airfoil : Airfoil) -> str:
-        """
-        geometry info as html - colored for xo2 targets, with translucent black background
-        """
+    def _geo_target_colors (self, airfoil : Airfoil) -> tuple[QColor | None, QColor | None]:
+        """ colors of thickness and camber value of Design depending on deviation to Xo2 geo targets"""
 
         thickness_color = None
         camber_color    = None
@@ -875,56 +844,14 @@ class Item_Airfoil (Diagram_Item):
                     result_color = COLOR_ERROR
                 elif deviation >= 2.0:
                     result_color = COLOR_WARNING
-                elif deviation >= 0.1:
-                    result_color = COLOR_OK
                 else:
                     result_color = COLOR_OK   
-                result_color = result_color.name(QColor.NameFormat.HexArgb) if isinstance (result_color, QColor) else result_color
                 if geoTarget.optVar == "Thickness":
                     thickness_color = result_color
                 elif geoTarget.optVar == "Camber":
                     camber_color = result_color
-                    
-        info = airfoil.info_short_as_html (thickness_color=thickness_color, camber_color=camber_color)
-        return f"""
-                <table cellspacing="0" cellpadding="4">
-                <tr>
-                    <td style="background-color: rgba(0, 0, 0, 0.3);">
-                    {info}
-                    </td>
-                </tr>
-                </table>
-                """
 
-
-    def _plot_geo_info (self, refresh_airfoil = False):
-        """ plot geometry info of airfoil on self"""
-
-        airfoil = self.airfoils[0] if self.airfoils else None
-
-        # check enough height in diagram item to show info
-        enough_height = self.viewBox.boundingRect().height() >= 350
-
-        if not enough_height or airfoil is None:
-            if self._geo_info_item is not None:
-                self.scene().removeItem (self._geo_info_item)               #
-            self._geo_info_item = None                              
-            return
-
-        # show again after resize or refresh with new airfoil 
-
-        show_again = enough_height and self._geo_info_item is None
-
-        if refresh_airfoil and self._geo_info_item is not None:
-            self.scene().removeItem (self._geo_info_item)
-
-        if refresh_airfoil or show_again:
-
-            p = pg.LabelItem(self._geo_info_as_html (airfoil), color=QColor(Artist.COLOR_LEGEND), size=f"{Artist.SIZE_NORMAL}pt")    
-            p.setParentItem(self)                                   # add to self (Diagram Item) for absolute position 
-            p.anchor(itemPos=(0,1), parentPos=(0.0,1.0), offset=(50,-40))
-            p.setZValue(5)
-            self._geo_info_item = p 
+        return thickness_color, camber_color
 
 
     @override
@@ -950,16 +877,13 @@ class Item_Airfoil (Diagram_Item):
 
         super().plot_title (title=airfoil.name_to_show, subtitle=subtitle, **kwargs)
 
-         # plot geometry info of airfoil on self
-
-        self._plot_geo_info (refresh_airfoil=True)                      
-
 
     @override
     def setup_artists (self):
         """ create and setup the artists of self"""
         
-        a = Airfoil_Artist   (self, lambda: self.airfoils, show_legend=True)
+        a = Airfoil_Artist   (self, lambda: self.airfoils, show_legend=True, show_data=True,
+                              value_colors_fn=self._geo_target_colors)
         self._airfoil_artist = a
         self._add_artist (a)
 
@@ -1068,6 +992,11 @@ class Item_Airfoil (Diagram_Item):
                     get=lambda: self._airfoil_artist.show_points,
                     set=self._airfoil_artist.set_show_points,
                     toolTip="Show coordinate points of airfoils") 
+            r += 1
+            CheckBox (l,r,c, text="Show data", colSpan=2,
+                    get=lambda: self._airfoil_artist.show_data,
+                    set=self._airfoil_artist.set_show_data,
+                    toolTip="Show airfoil measurements in a table instead of the legend.")
             r += 1
             CheckBox (l,r,c, text="Thickness && Camber", colSpan=2,
                     get=lambda: self._line_artist.show,
@@ -1792,8 +1721,8 @@ class Item_Polars (Diagram_Item):
         """ try to have a good position for legend depending on xyVars"""
 
         if self.legend is None:
-            # normally Artist adds legend  - here to set legend during init 
-            self.addLegend(offset=(-10,10),  verSpacing=0 )  
+            # normally Artist adds the legend; create it here during initialization
+            self.addLegend (offset=(-10,10), verSpacing=0)
             self.legend.setLabelTextColor (Artist.COLOR_LEGEND)
 
         if (self.yVar == var.CL or self.yVar == var.ALPHA) and self.xVar == var.CD:
@@ -1809,8 +1738,7 @@ class Item_Polars (Diagram_Item):
             self.legend.anchor (itemPos=(1,0), parentPos=(1,0), offset=(-10,10))        # right, top 
 
         # reduce vertical spacing 
-        l : QGraphicsGridLayout = self.legend.layout
-        l.setVerticalSpacing(-5)
+        self.legend.set_vertical_spacing (-5)
 
 
 

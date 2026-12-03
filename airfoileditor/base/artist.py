@@ -22,7 +22,7 @@ import numpy as np
 
 from PyQt6.QtCore       import Qt, QTimer, QObject, QPoint, QSize, pyqtSignal
 from PyQt6.QtGui        import QColor, QPen, QPainterPath
-from PyQt6.QtWidgets    import QGraphicsGridLayout, QGraphicsPathItem
+from PyQt6.QtWidgets    import QGraphicsLinearLayout, QGraphicsPathItem, QSizePolicy
 
 import pyqtgraph as pg
 from pyqtgraph.graphicsItems.ScatterPlotItem    import Symbols
@@ -914,6 +914,300 @@ class Icon_Button (pg.GraphicsWidgetAnchor, pg.ButtonItem):
 # ---------------------------------------------------------------------------
 
 
+class Legend_With_Header (pg.GraphicsWidgetAnchor, pg.GraphicsWidget):
+    """
+    Anchored container holding an optional HTML header and a standard LegendItem.
+
+    Also manages entries shared by several artists: no duplicates, removal
+    without leaving empty rows, and a fixed row height.
+    """
+
+    HEADER_GAP = 2
+    PADDING = 5
+    BACKGROUND_ALPHA = 200
+    ROW_HEIGHT = 30
+    SUPPORTED_ITEMS = (pg.PlotDataItem, pg.ScatterPlotItem, pg.PlotCurveItem)
+
+
+    @classmethod
+    def for_plot_item (cls, plot_item: pg.PlotItem, offset=(30, 30), **kwargs) -> "Legend_With_Header":
+        """ return the plot item's shared header-capable legend, creating it if needed"""
+
+        legend = plot_item.legend
+        if legend is None:
+            legend = cls (offset=offset, **kwargs)
+            legend.setParentItem (plot_item.getViewBox())
+            plot_item.legend = legend
+        elif not isinstance (legend, cls):
+            raise TypeError (f"Expected {cls.__name__}, got {type(legend).__name__}")
+
+        return legend
+
+
+    def __init__ (self, *args, **kwargs):
+        pg.GraphicsWidget.__init__ (self)
+        pg.GraphicsWidgetAnchor.__init__ (self)
+
+        self._legend = pg.LegendItem (*args, **kwargs)
+        self.offset = self._legend.opts["offset"]
+        self.frame = self._legend.frame
+        if self._legend.opts["brush"].style() == Qt.BrushStyle.NoBrush:
+            self._legend.setBrush (pg.mkBrush(0, 0, 0, self.BACKGROUND_ALPHA))
+        self._legend.frame = False
+        self._legend.opts["offset"] = None
+        self._legend.offset = None
+        self._size = self._legend.size
+        self.size = self._size
+        self._legend.setSizePolicy (QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+
+        self.setFlag (self.GraphicsItemFlag.ItemIgnoresTransformations)
+
+        self._layout = QGraphicsLinearLayout (Qt.Orientation.Vertical)
+        self._layout.setContentsMargins (self.PADDING, self.PADDING, self.PADDING, self.PADDING)
+        self._layout.setSpacing (0)
+        self.setLayout (self._layout)
+        self._layout.addItem (self._legend)
+        self._layout.setAlignment (self._legend, Qt.AlignmentFlag.AlignRight)
+
+        self._header_html = None
+        self._header_color = None
+        self._header_size = None
+        self._header_item = None
+
+
+    def set_header_html (self, header_html : str | None, color=None, size="10pt"):
+        """ add or replace a full-width HTML block above legend entries"""
+
+        header_html = header_html or None
+        if (header_html == self._header_html
+                and color == self._header_color
+                and size == self._header_size):
+            return
+
+        self._remove_header_item ()
+        self._header_item = None
+        self._header_html = header_html
+        self._header_color = color
+        self._header_size = size
+
+        if header_html is not None:
+            header_color = color if color is not None else self.opts["labelTextColor"]
+            self._header_item = pg.LabelItem (header_html, color=header_color, size=size)
+            self._header_item.setParentItem (self)
+            self._layout.insertItem (0, self._header_item)
+            self._layout.setAlignment (self._header_item, Qt.AlignmentFlag.AlignLeft)
+
+        self._layout.setSpacing (self.HEADER_GAP if self._header_item is not None else 0)
+        self.updateSize()
+
+
+    def setParentItem (self, parent):
+        """ anchor the legend behind the ViewBox's plot items"""
+
+        result = pg.GraphicsWidget.setParentItem (self, parent)
+        if isinstance (parent, pg.ViewBox):
+            # Plot items live in a sibling group, so their own z-values cannot order them against us.
+            self.setZValue (parent.childGroup.zValue())
+            self.stackBefore (parent.childGroup)
+        if self.offset is not None:
+            offset = pg.Point (self.offset)
+            anchor = (1 if offset[0] <= 0 else 0, 1 if offset[1] <= 0 else 0)
+            self.anchor (itemPos=anchor, parentPos=anchor, offset=offset)
+        return result
+
+
+    def setOffset (self, offset):
+        """ set the offset position relative to the parent"""
+
+        self.offset = offset
+        if offset is not None and self.parentItem() is not None:
+            offset = pg.Point (offset)
+            anchor = (1 if offset[0] <= 0 else 0, 1 if offset[1] <= 0 else 0)
+            self.anchor (itemPos=anchor, parentPos=anchor, offset=offset)
+
+
+    @property
+    def items (self):
+        """ the entries held by the standard LegendItem"""
+
+        return self._legend.items
+
+
+    @property
+    def opts (self):
+        """ options retained by the standard LegendItem"""
+
+        return self._legend.opts
+
+
+    def setLabelTextColor (self, *args, **kwargs):
+        """ set the text color for regular legend entries"""
+
+        self._legend.setLabelTextColor (*args, **kwargs)
+
+
+    def labelTextColor (self):
+        """ return the text color for regular legend entries"""
+
+        return self._legend.labelTextColor()
+
+
+    def setLabelTextSize (self, size):
+        """ set the text size for regular legend entries"""
+
+        self._legend.setLabelTextSize (size)
+        self.updateSize()
+
+
+    def labelTextSize (self):
+        """ return the text size for regular legend entries"""
+
+        return self._legend.labelTextSize()
+
+
+    def setPen (self, *args, **kwargs):
+        """ set the border pen"""
+
+        self._legend.setPen (*args, **kwargs)
+        self.update()
+
+
+    def pen (self):
+        """ return the border pen"""
+
+        return self._legend.pen()
+
+
+    def setBrush (self, *args, **kwargs):
+        """ set the background brush"""
+
+        self._legend.setBrush (*args, **kwargs)
+        self.update()
+
+
+    def brush (self):
+        """ return the background brush"""
+
+        return self._legend.brush()
+
+
+    def addItem (self, item, name):
+        """ add an item to the regular legend"""
+
+        self._legend.addItem (item, name)
+        self.updateSize()
+
+
+    def removeItem (self, item):
+        """ remove an item from the regular legend"""
+
+        self._legend.removeItem (item)
+        self.updateSize()
+
+
+    def has_entry (self, name : str) -> bool:
+        """ True if an entry with 'name' is already in legend"""
+
+        return any (label.text == name for _, label in self._legend.items)
+
+
+    def add_entry (self, plot_item, name : str) -> bool:
+        """ add 'plot_item' as entry 'name' - returns False if 'name' already exists"""
+
+        if not isinstance (plot_item, self.SUPPORTED_ITEMS):
+            raise ValueError (f"{type(plot_item)} not supported for legend")
+
+        if self.has_entry (name):
+            return False
+
+        self._legend.addItem (plot_item, name)
+        plot_item.opts['name'] = name
+        self.updateSize()
+        return True
+
+
+    def remove_entries (self, names : list[str]):
+        """ remove entries having 'names' and rebuild legend without empty rows"""
+
+        for name in names:
+            self.removeItem (name)
+
+        self.rebuild_layout ()
+
+
+    def rebuild_layout (self):
+        """ re-add all entries to layout to avoid empty rows after removal"""
+
+        for sample, label in self._legend.items:
+            self._legend.layout.removeItem (sample)                 # just remove from layout (not from scene)
+            self._legend.layout.removeItem (label)
+        for sample, label in self._legend.items:
+            self._legend._addItemToLayout (sample, label)
+
+        self.adjust_row_heights ()
+
+
+    def adjust_row_heights (self, item_height : int = None):
+        """ set fixed height of all rows - as it tends to change in LegendItem"""
+
+        item_height = item_height if item_height is not None else self.ROW_HEIGHT
+        for row in range (self._legend.layout.rowCount()):
+            self._legend.layout.setRowFixedHeight (row, item_height)
+
+        self._legend.updateSize()
+        self.updateSize()
+
+
+    def updateSize (self):
+        """ resize the container to fit the header and regular entries"""
+
+        self._legend.updateSize()
+        if self._size is not None:
+            width, height = self._size
+        else:
+            legend_rect = self._legend.geometry()
+            width = legend_rect.width() + 2 * self.PADDING
+            height = legend_rect.height() + 2 * self.PADDING
+            if self._header_item is not None:
+                header_size = self._header_item.effectiveSizeHint(Qt.SizeHint.PreferredSize)
+                width = max (width, header_size.width() + 2 * self.PADDING)
+                height += header_size.height() + self.HEADER_GAP
+
+        self.setGeometry (0, 0, width, height)
+        self._layout.activate()
+
+
+    def set_vertical_spacing (self, spacing : float):
+        """ set spacing between rows of the contained LegendItem"""
+
+        self._legend.layout.setVerticalSpacing (spacing)
+        self._legend.updateSize()
+        self.updateSize()
+
+
+    def paint (self, painter, *args):
+        """ draw the shared legend frame and background"""
+
+        if self.frame:
+            painter.setPen (self._legend.opts["pen"])
+            painter.setBrush (self._legend.opts["brush"])
+            painter.drawRect (self.boundingRect())
+
+
+    def _remove_header_item (self):
+        """ remove the header item and its background from the container"""
+
+        if self._header_item is None:
+            return
+
+        self._layout.removeItem (self._header_item)
+        scene = self._header_item.scene()
+        self._header_item.setParentItem (None)
+        self._header_item.close()
+        if scene:
+            scene.removeItem (self._header_item)
+        self._header_item = None
+
 
 class Artist(QObject):
     """
@@ -1113,10 +1407,8 @@ class Artist(QObject):
             self._remove_legend_items ()
             self._remove_plots ()
 
-            if self.show_legend and self._pi.legend is None:
-                # must be before .plot 
-                self._pi.addLegend(offset=(-10,10),  verSpacing=0 )  
-                self._pi.legend.setLabelTextColor (self.COLOR_LEGEND)
+            if self.show_legend:
+                self._ensure_legend()
 
             if self.data_object is not None:
 
@@ -1144,6 +1436,13 @@ class Artist(QObject):
 
 
     # --------------  private -------------
+
+    def _ensure_legend (self) -> Legend_With_Header:
+        """ return the shared legend, creating it if needed"""
+
+        legend = Legend_With_Header.for_plot_item (self._pi, offset=(-10,10), verSpacing=0)
+        legend.setLabelTextColor (self.COLOR_LEGEND)
+        return legend
 
     def _plot (self):
         """ main method to plot the items"""
@@ -1350,19 +1649,14 @@ class Artist(QObject):
     def _add_legend_item (self, plot_item, name : str = None):
         """ add legend item having 'name'"""
 
-        if self._pi.legend is not None and self.show_legend and name:
+        legend : Legend_With_Header = self._pi.legend
 
-            # avoid dublicates in legend - index 1 is name (0 is symbol) 
+        if legend is not None and self.show_legend and name:
 
-            if any (legend_item [1].text == name for legend_item in self._pi.legend.items):
-                return                                              # already in legend
+            if isinstance (plot_item,  pg.TargetItem):
 
-            if isinstance (plot_item, (pg.PlotDataItem, pg.ScatterPlotItem, pg.PlotCurveItem)):
- 
-                self._pi.legend.addItem (plot_item, name)
-                plot_item.opts['name'] = name
-
-            elif isinstance (plot_item,  pg.TargetItem):
+                if legend.has_entry (name):
+                    return
 
                 # create a dummy PlotItem as TargetItem won't appear in legend 
                 size_legend = 10    
@@ -1374,44 +1668,25 @@ class Artist(QObject):
 
             else: 
 
-                raise ValueError (f"{type(plot_item)} not supported for legend")
-     
+                legend.add_entry (plot_item, name)
 
 
     def _remove_legend_items (self):
         """ removes legend items of self """
 
-        if self._pi.legend is not None:
+        legend : Legend_With_Header = self._pi.legend
 
-            for plot_item in self._plots:
-                try:                                                # e.g. TargetItems do not have name()
-                    self._pi.legend.removeItem (plot_item.name())
-                except:
-                    pass
-
-            # hack - to avoid empty rows in legend - rebuild legend 
-            legend_layout : QGraphicsGridLayout = self._pi.legend.layout
-            for sample, label in self._pi.legend.items:
-                legend_layout.removeItem(sample)                    # just remove from layout (not from scene) 
-                legend_layout.removeItem(label)
-            for sample, label in self._pi.legend.items:
-                self._pi.legend._addItemToLayout(sample, label)
-
-            self._adjust_legend_item_height ()
-
+        if legend is not None:
+            # e.g. TargetItems do not have name()
+            names = [p.name() for p in self._plots if callable (getattr (p, "name", None))]
+            legend.remove_entries ([name for name in names if name])
 
 
     def _adjust_legend_item_height (self):
         """ set height of all single legend items"""
 
         if self._pi.legend is not None:
-
-            item_height = 30
-            legend_layout : QGraphicsGridLayout = self._pi.legend.layout
-            for row in range(legend_layout.rowCount()):
-                legend_layout.setRowFixedHeight (row, item_height)
-
-            self._pi.legend.updateSize()                            # adjust size of legend box 
+            self._pi.legend.adjust_row_heights ()
 
 
     def _refresh_plots (self):

@@ -25,7 +25,7 @@ from ..app_model            import App_Model
 
 import logging
 logger = logging.getLogger(__name__)
-logger.setLevel(logging.WARNING)
+# logger.setLevel(logging.DEBUG)
 
 
 class Diagram_Xo2_Airfoil_and_Polar (Diagram):

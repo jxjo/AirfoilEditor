@@ -21,7 +21,7 @@ import pyqtgraph as pg                          # import PyQtGraph after PyQt6
 from .common_utils      import *
 from .panels            import Edit_Panel, Container_Panel, add_section_caption
 from .widgets           import Widget
-from .artist            import Artist, Text_Button
+from .artist            import Artist, Legend_With_Header, Text_Button
 
 logger = logging.getLogger(__name__)
 # logger.setLevel(logging.DEBUG)
@@ -511,6 +511,7 @@ class Diagram_Item (pg.PlotItem):
     name        = "Abstract Diagram_Item"               # used for link and section header
     title       = "name"                                # ... will use name as title if None    
     subtitle    = None                                  # optional subtitle 
+    legend : Legend_With_Header | None                  # PlotItem's shared, header-capable legend
 
     min_width   = 300                                   # min size needed - see below 
     min_height  = 150 
@@ -608,6 +609,13 @@ class Diagram_Item (pg.PlotItem):
     def __repr__(self) -> str:
         text = '' 
         return f"<{type(self).__name__}{text}>"
+
+
+    @override
+    def addLegend (self, offset=(30, 30), **kwargs) -> Legend_With_Header:
+        """ add or return the shared header-capable legend"""
+
+        return Legend_With_Header.for_plot_item (self, offset=offset, **kwargs)
 
 
     def _settings (self) -> dict:
