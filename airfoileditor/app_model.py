@@ -213,23 +213,46 @@ class App_Model (QObject):
             self._watchdog = None
 
 
+    def _refresh_polar_set (self, airfoil: Airfoil,
+                            polar_defs: list[Polar_Definition] | None = None) -> bool:
+        """ Replace an airfoil's polar set only if its definitions have changed """
+
+        re_scale = airfoil.scale_factor if airfoil.usedAs == usedAs.REF else 1.0
+        if polar_defs is None:
+            polar_defs = self.polar_definitions
+
+        new_polarSet = Polar_Set (airfoil, polar_def=polar_defs,
+                                  re_scale=re_scale, only_active=True)
+
+        if not new_polarSet.is_equal_to (airfoil.polarSet):
+            airfoil.set_polarSet (new_polarSet)
+            return True
+        return False
+
+
+    def _set_optimization_design_polar_set (self, airfoil: Airfoil) -> bool:
+        """ Set full polars outside a run and active NeuralFoil polars during a run """
+
+        polar_defs = self.polar_definitions
+        if isinstance (self.case, Case_Optimize) and self.case.isRunning:
+            polar_defs = [polar_def for polar_def in polar_defs
+                          if polar_def.active and polar_def.is_neuralfoil]
+        return self._refresh_polar_set (airfoil, polar_defs)
+
+
     def _refresh_polar_sets (self, silent=False):
         """ refresh polar sets of all airfoils with current polar definitions """
 
         changed = False 
 
         for airfoil in self.airfoils:
-
-            # get re scale for reference airfoils
-            re_scale = airfoil.scale_factor if airfoil.usedAs == usedAs.REF else 1.0
-
-            # assign new polarset if it changed
-            new_polarSet = Polar_Set (airfoil, polar_def=self.polar_definitions, re_scale=re_scale, only_active=True)
-
-            # check changes to avoid unnecessary refresh
-            if not new_polarSet.is_equal_to (airfoil.polarSet):
+            if (isinstance (self.case, Case_Optimize) and airfoil is self.airfoil
+                    and airfoil.usedAsDesign):
+                polar_set_changed = self._set_optimization_design_polar_set (airfoil)
+            else:
+                polar_set_changed = self._refresh_polar_set (airfoil)
+            if polar_set_changed:
                 changed = True 
-                airfoil.set_polarSet (new_polarSet)
 
         if not silent and changed: 
             self.sig_polar_set_changed.emit()
@@ -250,10 +273,9 @@ class App_Model (QObject):
 
             logger.debug (f"{self} enter geo moving - polar set replaced with neuralfoil polars")
         else:
-            # restore polar set of the design airfoil with all polar definitions
-            design.set_polarSet (Polar_Set (design, polar_def=self.polar_definitions, only_active=True))
+            self._set_optimization_design_polar_set (design)
 
-            logger.debug (f"{self} leave geo moving - polar set reset with all polar definitions")
+            logger.debug (f"{self} leave geo moving - polar set reset")
 
 
     def _on_xo2_new_design (self):
@@ -267,10 +289,19 @@ class App_Model (QObject):
 
         airfoil_design = case.airfoil_designs [-1]    
 
-        # set new current airfoil - no polar_set to avoid polar generation during optimization  
-        self.set_airfoil (airfoil_design, silent=True, assign_polar_set=False)         # new current airfoil
+        self.set_optimization_design (airfoil_design, silent=True)
 
         self.sig_xo2_new_design.emit ()                                     # inform diagram
+
+
+    def set_optimization_design (self, airfoil: Airfoil, silent: bool = False):
+        """ Select an optimization design and assign polars appropriate to its run state """
+
+        self.set_airfoil (airfoil, silent=True, assign_polar_set=False)
+        if airfoil is not None:
+            self._set_optimization_design_polar_set (airfoil)
+        if not silent:
+            self.sig_new_airfoil.emit()
 
 
     def _on_xo2_new_state (self):
@@ -284,6 +315,9 @@ class App_Model (QObject):
         if case.xo2.isRunning and not self._xo2_run_started:
             self._xo2_run_started = True
 
+            if self.airfoil and self.airfoil.usedAsDesign:
+                self._set_optimization_design_polar_set (self.airfoil)
+
             self.sig_xo2_run_started.emit()
 
         elif not case.xo2.isRunning and self._xo2_run_started:
@@ -291,7 +325,7 @@ class App_Model (QObject):
 
             self._watchdog.set_case_optimize (None)                         # stop watching
             self.set_show_design (False)                            # not show design airfoil finally
-            # assign polar set to the last design airfoil (it was assigned without polar set during optimization)
+            # restore all polar definitions for the last design airfoil
             if self.airfoil:
                 self.airfoil.set_polarSet (Polar_Set (self.airfoil, polar_def=self.polar_definitions, only_active=True))
 
