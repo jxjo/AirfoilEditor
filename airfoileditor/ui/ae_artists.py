@@ -951,9 +951,9 @@ class Airfoil_Artist (Artist):
 
                 # plot contour and fill airfoil if it's only one 
 
-                self._plot_and_connect (airfoil, x, y, name=label, pen = pen, symbol=s, symbolSize=sSize, symbolPen=sPen, 
-                                        symbolBrush=sBrush, fillLevel=0.0, fillBrush=brush, antialias = antialias,
-                                        zValue=zValue)
+                self._plot_dataItem (x, y, name=label, pen = pen, symbol=s, symbolSize=sSize, symbolPen=sPen,
+                                     symbolBrush=sBrush, fillLevel=0.0, fillBrush=brush, antialias = antialias,
+                                     zValue=zValue)
 
                 # optional plot of real LE defined by spline 
                 if self.show_points and airfoil.geo.isSplined:
@@ -973,9 +973,6 @@ class Airfoil_Artist (Artist):
                     self._plot_reflexed_rearloaded (airfoil, color)
 
         self._update_data_table (airfoils, colors)
-
-        # show help message 
-        self.set_help_message ("Click on an airfoil to show its key values")
 
 
     def _update_data_table (self, airfoils : list[Airfoil], colors : list[QColor | None]):
@@ -1048,17 +1045,6 @@ class Airfoil_Artist (Artist):
                                 if show_name or i > 0)
         header_rows = "<tr>" + "".join (group_headers) + "</tr><tr>" + header_cells + "</tr>"
         return '<table cellspacing="0" cellpadding="0">' + header_rows + "".join (rows) + "</table>"
-
-
-    def _plot_and_connect (self, airfoil: Airfoil, *args, **kwargs) -> pg.PlotDataItem:
-        """ plot a data item and immediately wire it to the polar click tooltip """
-        item = self._plot_dataItem (*args, **kwargs)
-        item.curve.setClickable (True)          # setClickable is on the underlying PlotCurveItem
-        item.sigClicked.connect (lambda _it, _ev, a=airfoil:
-            QTimer.singleShot (0, lambda: QToolTip.showText (
-                QCursor.pos(), a.info_as_html, msecShowTime=6000)))
-        return item
-
 
     def _plot_reflexed_rearloaded (self, airfoil : Airfoil, color : QColor): 
         """ plot note if reflexed or rearloaded"""

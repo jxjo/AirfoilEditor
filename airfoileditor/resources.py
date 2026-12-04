@@ -19,7 +19,7 @@ XO2_EXAMPLE_DIR             = "examples_optimize"
 # developer-only switch for diagnostics not meant for end users (e.g. T2 VLM Re grid/
 # bracket visualization). Shared across apps since it lives in this common dependency -
 # flip to True locally; auto-detection (e.g. editable/git checkout) may replace this later.
-DEV_MODE = True
+DEV_MODE = False
 
 
 def _is_frozen() -> bool:
@@ -142,4 +142,3 @@ def get_icon_as_string(icon_name: str) -> str:
         Path as string
     """
     return str(get_icon_path(icon_name))
-

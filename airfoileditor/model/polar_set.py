@@ -2129,13 +2129,19 @@ class Polar (Polar_Definition):
                     f"<td style='padding-right: 5px'>{value_at if value_at is not None else ''}</td>"
                     f"</tr>")
 
-        rows = [
-            row ("cl_max",     f"{self.max_cl.cl:.2f}",       "alpha", f"{self.max_cl.alpha:.2f}°"),
-            row ("cd_min",     f"{self.min_cd.cd:.5f}",       "cl",    f"{self.min_cd.cl:.2f}"),
-            row ("cl/cd max",  f"{self.max_glide.glide:.1f}", "cl",    f"{self.max_glide.cl:.2f}" ),
-            row ("cm_0",       f"{self.cm_0:.3f}"),
-            row ("alpha_0",    f"{self.alpha0:.2f}°"),
-        ]
+        def fmt (value, spec: str, unit: str = "") -> str:
+            return "-" if value is None else f"{value:{spec}}{unit}"
+
+        rows = []
+        max_cl, min_cd, max_glide = self.max_cl, self.min_cd, self.max_glide
+        if max_cl is not None:
+            rows.append (row ("cl_max",    fmt (max_cl.cl, ".2f"),       "alpha", fmt (max_cl.alpha, ".2f", "°")))
+        if min_cd is not None:
+            rows.append (row ("cd_min",    fmt (min_cd.cd, ".5f"),       "cl",    fmt (min_cd.cl, ".2f")))
+        if max_glide is not None:
+            rows.append (row ("cl/cd max", fmt (max_glide.glide, ".1f"), "cl",    fmt (max_glide.cl, ".2f")))
+        rows.append (row ("cm_0",    fmt (self.cm_0, ".3f")))
+        rows.append (row ("alpha_0", fmt (self.alpha0, ".2f", "°")))
 
         html  = f"<b>{self.polar_set.airfoil.fileName}</b><br>"""
         html += f"{self.name}<br>"""

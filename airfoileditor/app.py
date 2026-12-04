@@ -64,9 +64,9 @@ APP_NAME         = "AirfoilEditor"
 PACKAGE_NAME     = "airfoileditor"
 __version__      = "5.0.5"                   # hatch "version dynamic" - PEP440 compliant version string
 
-CHANGE_TEXT      = "- Represent airfoils with CST-Kulfan parameters<br>" + \
-                   "- Fast polar prediction with integrated NeuralFoil<br>" + \
-                   "- Built-in flap setting without the Worker executable"
+CHANGE_TEXT      = "- Minor UI refinements and clearer DXF descriptions<br>" + \
+                   "- Avoid recalculating unchanged NeuralFoil polars<br>" + \
+                   "- Fix normalization of blended airfoils"
 
 
 class Main (QMainWindow):
