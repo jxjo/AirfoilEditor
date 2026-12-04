@@ -963,6 +963,26 @@ class Polar_Set:
         return True 
 
 
+    def reuse_polars_from (self, polar_set: 'Polar_Set'):
+        """ transfer matching polars of the same airfoil, preserving data and running tasks"""
+
+        if polar_set.airfoil is not self.airfoil:
+            raise ValueError ("Cannot reuse polars from a different airfoil")
+        if polar_set is self:
+            return
+
+        for index, polar in enumerate (self.polars):
+            existing = next ((p for p in polar_set.polars
+                              if p.is_VLM_polar == polar.is_VLM_polar
+                              and p.is_equal_to (polar, ignore_active=True)), None)
+            if existing is not None:
+                existing.set_active (polar.active)
+                polar_set.polars.remove (existing)
+                polar.polar_set_detach ()
+                existing._polar_set = self
+                self.polars[index] = existing
+
+
     def update_polar_defs (self, polar_defs: 'list[Polar_Definition] | Polar_Definition',
                           re_scale: float | None = None):
         """

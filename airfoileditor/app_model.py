@@ -215,7 +215,7 @@ class App_Model (QObject):
 
     def _refresh_polar_set (self, airfoil: Airfoil,
                             polar_defs: list[Polar_Definition] | None = None) -> bool:
-        """ Replace an airfoil's polar set only if its definitions have changed """
+        """ Replace changed polar sets while preserving matching polars and their loaded data """
 
         re_scale = airfoil.scale_factor if airfoil.usedAs == usedAs.REF else 1.0
         if polar_defs is None:
@@ -225,6 +225,8 @@ class App_Model (QObject):
                                   re_scale=re_scale, only_active=True)
 
         if not new_polarSet.is_equal_to (airfoil.polarSet):
+            if airfoil.polarSet is not None:
+                new_polarSet.reuse_polars_from (airfoil.polarSet)
             airfoil.set_polarSet (new_polarSet)
             return True
         return False
