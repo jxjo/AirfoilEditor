@@ -24,6 +24,18 @@ def test_loading_saved_xfoil_definition_preserves_reynolds(
     assert definition.as_copy().re == reynolds
 
 
+@pytest.mark.parametrize("worker_ready", [False, True])
+def test_as_copy_preserves_xfoil_driver(monkeypatch, worker_ready):
+    monkeypatch.setattr("airfoileditor.model.polar_set.Worker.ready", worker_ready)
+    monkeypatch.setattr(Neuralfoil_Evaluator, "ready", True)
+    monkeypatch.setattr(Neuralfoil_Evaluator, "available_model_sizes",
+                        staticmethod(lambda: [Neuralfoil_Evaluator.MODEL_SIZE_DEFAULT]))
+    definition = Polar_Definition()
+    definition.set_is_xfoil(True)
+
+    assert definition.as_copy().is_xfoil
+
+
 def test_switching_existing_T1_to_T2_still_limits_reynolds(monkeypatch):
     monkeypatch.setattr("airfoileditor.model.polar_set.Worker.ready", True)
     definition = Polar_Definition({"type": "T1", "re": 450000})

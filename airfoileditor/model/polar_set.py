@@ -458,6 +458,7 @@ class Polar_Definition:
     def as_copy (self) -> 'Polar_Definition':
         """ return a copy of self """
         copied_def = Polar_Definition (dataDict=self._as_dict())
+        copied_def.set_nf_model_size (self.nf_model_size)      # keep driver - init may switch it by availability
         copied_def.set_is_VLM_polar (self.is_VLM_polar)
         return copied_def
 
