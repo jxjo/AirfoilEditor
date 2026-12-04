@@ -261,6 +261,8 @@ Once the definition of the optimization case is finished, the optimization is re
 
 When an optimization starts, the diagram area is automatically maximized for full visibility of what's happening. Since Xoptfoil2 optimization runs as a background task, you can change view settings, pan, and zoom the diagram as needed during optimization.
 
+When the current design is shown during a run, its active NeuralFoil polars update as the design changes. New XFOIL polar generation is not requested for the current design until the run finishes; seed and reference airfoils are unaffected.
+
 ![Optimization Run](images/optimization_run.png)
 
 

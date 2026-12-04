@@ -4,11 +4,25 @@ All notable changes to this project will be documented in this file.
 
 ## 5.0.5
 
+### Added
+
+- Optimization: Show the design airfoil's NeuralFoil polar during optimization
+- Airfoil diagram: Option 'Show data' shows the geometry data of all airfoils in a table instead of the legend
+
+### Changed
+
+- Improved the airfoil description in DXF exports
+- Various minor UI improvements
 
 ### Fixed
 
-- Export DXF: Improved airfoil description text 
+- Editing a polar definition no longer reevaluates unchanged NeuralFoil polars
+- Blended airfoils are now always normalized
+- Improved detection of rear-loaded airfoils
 
+### Internal
+
+- Preparation for VLM T2 polars, including vectorized NeuralFoil evaluation
 
 ## 5.0.4
 
