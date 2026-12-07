@@ -12,6 +12,9 @@ the path to program location location must be set
 
 import os
 import re
+import sys
+import ctypes
+from contextlib             import contextmanager, nullcontext
 from tempfile               import NamedTemporaryFile
 from glob                   import glob
 from pathlib                import Path
@@ -37,6 +40,7 @@ from .polar_dto import Polar_Bubble_Range, Polar_Data_Row, Polar_Data_Set, Polar
 
 SW_NORMAL = 1 
 SW_MINIMIZE = 6 
+SW_SHOWMINNOACTIVE = 7                              # minimized without taking focus
 
 EXE_DIR_WIN    = 'assets/windows'                   # directory of exe files 
 EXE_DIR_UNIX   = 'assets/linux'                    
@@ -608,8 +612,15 @@ class X_Program:
 
             logger.info (f"... {self.NAME_EXE} run async: '{" ".join(args)}' in: {workingDir}")
 
-            popen = Popen (arg_list, creationflags=flags, text=True, **startupinfo, 
-                                stdout=stdout, stderr=stderr)  
+            # frozen GUI has no stdout - Popen would hand the child a dead pipe instead of the console
+            needs_console = not capture_output and os.name == 'nt' and sys.stdout is None
+
+            with (self._child_console() if needs_console else nullcontext()) as console_out:
+                if console_out is not None:
+                    stdout = console_out
+                    flags  = 0                              # child inherits the temporary console
+                popen = Popen (arg_list, creationflags=flags, text=True, **startupinfo, 
+                                    stdout=stdout, stderr=stderr)  
 
             popen.poll()                            # update returncode
 
@@ -618,7 +629,7 @@ class X_Program:
             if returncode:
                 logger.error (f"... {self.NAME_EXE} ended: '{popen}'")
 
-                self._pipe_error_lines = popen.stderr.readlines()
+                self._pipe_error_lines = popen.stderr.readlines() if popen.stderr else []
                 logger.error (f"... {self.NAME_EXE} stderr: {"\n".join (self._pipe_error_lines)}")
 
             # keep for later poll 
@@ -649,6 +660,39 @@ class X_Program:
                 startupinfo.wShowWindow = show
                 return dict(startupinfo=startupinfo)
         return dict(startupinfo=None) 
+
+
+    @contextmanager
+    def _child_console (self):
+        """ Windows: temporary console for this GUI process - yields its output file, or None if not possible """
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        user32   = ctypes.WinDLL("user32")
+
+        kernel32.GetConsoleWindow.restype = ctypes.c_void_p         # 64-bit handle
+        kernel32.GetStdHandle.restype     = ctypes.c_void_p
+        kernel32.SetStdHandle.argtypes    = [ctypes.c_int32, ctypes.c_void_p]
+        user32.ShowWindow.argtypes        = [ctypes.c_void_p, ctypes.c_int]
+
+        std_ids   = (-10, -11, -12)                                 # STD_INPUT/OUTPUT/ERROR_HANDLE
+        saved_std = [kernel32.GetStdHandle(i) for i in std_ids]
+
+        if not kernel32.AllocConsole():                             # fails if app already has a console
+            logger.warning (f"... AllocConsole failed (error {ctypes.get_last_error()})")
+            yield None
+            return
+
+        try:
+            with open("CONOUT$", "w") as console_out:
+                hwnd = kernel32.GetConsoleWindow()
+                if hwnd:
+                    user32.ShowWindow (hwnd, SW_SHOWMINNOACTIVE)    # same as CREATE_NEW_CONSOLE + SW_MINIMIZE
+                yield console_out
+        finally:
+            kernel32.FreeConsole()
+            # AllocConsole replaced the std handles - stale ones break later Popen calls (WinError 6)
+            for std_id, handle in zip(std_ids, saved_std):
+                kernel32.SetStdHandle(std_id, handle)
 
 
     def _get_exe_dir (self, project_dir : str): 
