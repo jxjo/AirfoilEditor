@@ -62,7 +62,7 @@ logger = logging.getLogger(__name__)
 
 APP_NAME         = "AirfoilEditor"
 PACKAGE_NAME     = "airfoileditor"
-__version__      = "5.0.5"                   # hatch "version dynamic" - PEP440 compliant version string
+__version__      = "5.0.6"                   # hatch "version dynamic" - PEP440 compliant version string
 
 CHANGE_TEXT      = "- Minor UI refinements and clearer DXF descriptions<br>" + \
                    "- Avoid recalculating unchanged NeuralFoil polars<br>" + \

@@ -1128,7 +1128,8 @@ class Legend_With_Header (pg.GraphicsWidgetAnchor, pg.GraphicsWidget):
 
 
     def add_entry (self, plot_item, name : str) -> bool:
-        """ add 'plot_item' as entry 'name' - returns False if 'name' already exists"""
+        """ add 'plot_item' as entry 'name' - returns False if 'name' already exists
+            (no resize - call adjust_row_heights when done)"""
 
         if not isinstance (plot_item, self.SUPPORTED_ITEMS):
             raise ValueError (f"{type(plot_item)} not supported for legend")
@@ -1138,15 +1139,18 @@ class Legend_With_Header (pg.GraphicsWidgetAnchor, pg.GraphicsWidget):
 
         self._legend.addItem (plot_item, name)
         plot_item.opts['name'] = name
-        self.updateSize()
         return True
 
 
     def remove_entries (self, names : list[str]):
-        """ remove entries having 'names' and rebuild legend without empty rows"""
+        """ remove entries having 'names' and rebuild legend without empty rows
+            (no resize - call adjust_row_heights when done)"""
+
+        if not names:
+            return
 
         for name in names:
-            self.removeItem (name)
+            self._legend.removeItem (name)
 
         self.rebuild_layout ()
 
@@ -1159,8 +1163,6 @@ class Legend_With_Header (pg.GraphicsWidgetAnchor, pg.GraphicsWidget):
             self._legend.layout.removeItem (label)
         for sample, label in self._legend.items:
             self._legend._addItemToLayout (sample, label)
-
-        self.adjust_row_heights ()
 
 
     def adjust_row_heights (self, item_height : int = None):
@@ -1190,6 +1192,7 @@ class Legend_With_Header (pg.GraphicsWidgetAnchor, pg.GraphicsWidget):
                 height += header_size.height() + self.HEADER_GAP
 
         self.setGeometry (0, 0, width, height)
+        self._layout.invalidate()                       # LegendItem.updateSize moved it to (0,0) - re-layout now, not next frame
         self._layout.activate()
 
 
@@ -1341,6 +1344,7 @@ class Artist(QObject):
         else:
             self._remove_legend_items ()
             self._remove_plots ()
+            self._adjust_legend_item_height ()
 
             self.set_help_message (None)                        # remove user help message
 
@@ -1356,6 +1360,7 @@ class Artist(QObject):
             self.plot()
         else: 
             self._remove_legend_items ()
+            self._adjust_legend_item_height ()
 
     @property
     def show_mouse_helper (self):
@@ -1433,9 +1438,8 @@ class Artist(QObject):
                 if self._plots:
                     logger.debug  (f"{self} of {self._pi} - plot {len(self._plots)} items")
 
-            # hack - set row height - as it tends to change in LegendItem
-            if self.show_legend:
-                self._adjust_legend_item_height ()
+            # single legend resize after all entries were removed / added
+            self._adjust_legend_item_height ()
 
 
     def refresh(self):
