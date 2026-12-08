@@ -786,6 +786,10 @@ class Edit_Panel (Panel_Abstract):
         for p in self.panels_of_layout (self._panel.layout()):
             p.refresh (reinit_layout=reinit_layout)
 
+        # height could have changed because of visible widgets
+        if self._auto_height:
+            self._set_auto_height_panel()
+
 
     def refresh_widgets (self, disable : bool, reinit_layout=False):
         """ refresh all widgets of self including  sub panels """
