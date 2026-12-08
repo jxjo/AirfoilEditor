@@ -111,6 +111,15 @@ class Test_Match_Targets:
         mt.set_max_te_curvature(0.5)
         assert mt.max_te_curvature == pytest.approx(0.5)
 
+    def test_rms_front_weight_defaults_and_updates(self, seed_airfoil):
+        """RMS front weight defaults to neutral and can be updated."""
+        mt = Match_Targets.from_airfoil(seed_airfoil, Line.Type.UPPER, ncp=6)
+
+        assert mt.rms_front_weight == pytest.approx(1.0)
+
+        mt.set_rms_front_weight(3.0)
+        assert mt.rms_front_weight == pytest.approx(3.0)
+
 
 # ─────────────────────────────────────────────────────────────────────────────
 

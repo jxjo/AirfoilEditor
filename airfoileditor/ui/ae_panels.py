@@ -25,6 +25,7 @@ from ..model.geometry_bspline   import Side_Airfoil_BSpline
 from ..model.geometry_cst       import Side_Airfoil_CST, Geometry_CST
 from ..model.case               import Case_Abstract, Case_Direct_Design, Case_Match_Target, Match_Targets
 from ..model.xo2_driver         import Xoptfoil2
+from ..resources                import DEV_MODE
 
 from .ae_widgets                import * 
 from .ae_dialogs                import (LE_Radius_Dialog, TE_Gap_Dialog, Matcher_Run_Info,
@@ -1470,6 +1471,19 @@ class Panel_Match_Curve (Panel_Airfoil_Abstract):
                 set=lambda c: self.targets_lower.set_max_te_curvature(c), toolTip=_tip,
                 style=lambda: style.HINT if self.targets_lower.max_te_is_proposed else style.NORMAL)
         l.setColumnMinimumWidth (c+1,20)
+
+        if DEV_MODE:
+            c += 2
+            _tip = "Leading-edge weighting applied to the RMS deviation during matching.\n" + \
+                   "A value of 1.0 applies the same weight at both ends."
+            Label (l,r,c, colSpan=3, get="RMS front weight", hide=self._small)
+            FieldF (l,r+1,c, width=45, dec=1, step=0.5, lim=(0.1,100.0),
+                    get=lambda: self.targets_upper.rms_front_weight,
+                    set=lambda w: self.targets_upper.set_rms_front_weight(w), toolTip=_tip)
+            FieldF (l,r+2,c, width=45, dec=1, step=0.5, lim=(0.1,100.0),
+                    get=lambda: self.targets_lower.rms_front_weight,
+                    set=lambda w: self.targets_lower.set_rms_front_weight(w), toolTip=_tip)
+            l.setColumnMinimumWidth (c+1,20)
 
         c += 2
         _tip = "Run the matching optimizer to find\nthe best fitting curve to the target side."

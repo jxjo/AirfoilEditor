@@ -397,7 +397,7 @@ class Matcher (QThread):
 
         self._nevals += 1                                           # counter of objective evaluations
 
-        # rebuild BSpline 
+        # rebuild Curve from optimization variables
 
         self._map_dv_to_curve (variables)
 
@@ -407,10 +407,20 @@ class Matcher (QThread):
         c_line = self._side.curvature ()
         curv   = -c_line.y if self._side.isUpper else c_line.y      # curve for upper side has to be negated
 
-        # -- rms of deviation - calc via linear interpolation of BSpline y values at target x 
+        # -- rms of deviation - calc via linear interpolation of Curve y values at target x 
 
-        self._side.reset_target_deviation ()                        # update target deviation line for current bspline shape
-        obj_rms = self._side.target_deviation.rms()                 # get current rms from target deviation line
+        def rms_weights (x: np.ndarray) -> np.ndarray:
+            """Smoothly emphasize the leading-edge region."""
+            transition = 0.25
+            sharpness = 50.0                # = 100 very sharp, = 50 transition range about 0.09 
+            weight_le = targets.rms_front_weight
+            weight_te = 1.0
+
+            exponent = np.clip (sharpness * (x - transition), -50.0, 50.0)
+            return weight_te + (weight_le - weight_te) / (1.0 + np.exp (exponent))
+
+        self._side.reset_target_deviation ()                        # update target deviation line for current curve shape
+        obj_rms = self._side.target_deviation.rms(rms_weights)      # emphasize LE fit with smooth transition
 
         # -- le curvature is analytically enforced via cp_y[1] - but for low ncp it could be wrong
 

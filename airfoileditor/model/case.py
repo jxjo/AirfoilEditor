@@ -483,6 +483,7 @@ class Match_Targets:
         self._pso_options       = Pso_Options()
 
         self._fit_smooth_lambda = Geometry_CST.SMOOTH_LAMBDA_DEFAULT
+        self._rms_front_weight  = 1.0
 
 
     @classmethod
@@ -575,6 +576,11 @@ class Match_Targets:
     def fit_smooth_lambda(self) -> float:
         """Technical regularization lambda used by CST fit."""
         return self._fit_smooth_lambda
+
+    @property
+    def rms_front_weight(self) -> float:
+        """RMS weight applied to the leading-edge region."""
+        return self._rms_front_weight
         
     # --- setters ---
 
@@ -618,6 +624,13 @@ class Match_Targets:
 
     def set_fit_smooth_lambda(self, value: float):
         self._fit_smooth_lambda = np.clip(float(value), 0.0, Geometry_CST.SMOOTH_LAMBDA_MAX)
+
+    def set_rms_front_weight(self, value: float):
+        """Set the RMS weight applied to the leading-edge region."""
+        value = float (value)
+        if not np.isfinite(value) or value < 0.0:
+            raise ValueError ("rms_front_weight must be finite and non-negative")
+        self._rms_front_weight = value
 
 
     def _get_max_te_curvature (self, curvature: np.ndarray, nreversals: int) -> tuple [float, bool]:

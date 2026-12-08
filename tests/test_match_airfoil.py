@@ -5,6 +5,7 @@
 """
 
 import pytest
+import numpy as np
 
 from airfoileditor.match_runner         import Match_Airfoil, Match_Result, Matcher
 from airfoileditor.model.airfoil        import Airfoil, Airfoil_Bezier, Airfoil_BSpline
@@ -12,6 +13,7 @@ from airfoileditor.model.airfoil_examples import Root_Example, Tip_Example
 from airfoileditor.model.geometry_spline import Geometry_Splined
 from airfoileditor.model.case           import Match_Targets
 from airfoileditor.model.geometry import Line
+from airfoileditor.model.geometry_curve import Deviation_Line
 from airfoileditor.base.widgets         import style
 
 
@@ -92,6 +94,38 @@ class Test_Match_Result:
     def test_is_good_enough_bool(self, match_airfoil_bezier: Match_Airfoil):
         result = match_airfoil_bezier.get_result_upper()
         assert isinstance(result.is_good_enough(), bool)
+
+
+class Test_Deviation_Rms:
+    """Tests for weighted deviation RMS."""
+
+    @pytest.fixture
+    def deviation(self):
+        """Create a minimal deviation line without evaluating a curve."""
+        deviation = object.__new__(Deviation_Line)
+        deviation._x = np.array([0.0, 1.0])
+        deviation._y = np.zeros(2)
+        deviation._dy = np.array([1.0, 3.0])
+        return deviation
+
+    def test_unweighted_rms_is_unchanged(self, deviation):
+        assert deviation.rms() == pytest.approx(np.sqrt(5.0))
+
+    def test_rms_accepts_weight_array(self, deviation):
+        assert deviation.rms(np.array([3.0, 1.0])) == pytest.approx(np.sqrt(3.0))
+
+    def test_rms_accepts_weight_callable(self, deviation):
+        assert deviation.rms(lambda x: np.where(x < 0.5, 3.0, 1.0)) == pytest.approx(np.sqrt(3.0))
+
+    def test_rms_rejects_invalid_weights(self, deviation):
+        with pytest.raises(ValueError):
+            deviation.rms(np.array([1.0]))
+
+        with pytest.raises(ValueError):
+            deviation.rms(np.array([-1.0, 1.0]))
+
+        with pytest.raises(ValueError):
+            deviation.rms(np.zeros(2))
 
 
 # ── Match_Airfoil – initialisation ───────────────────────────────────────────

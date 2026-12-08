@@ -400,9 +400,35 @@ class Deviation_Line (Line):
         return np.linalg.norm (np.abs(self._dy)) 
 
 
-    def rms (self) -> float:
-        """returns root mean square of deviation to target line"""
-        return np.sqrt (np.mean (self._dy ** 2)) 
+    def rms (self, weights=None) -> float:
+        """
+        Return root mean square deviation, optionally weighted by x.
+
+        Args:
+            weights: None for unweighted RMS, an array with one finite,
+                non-negative value per x coordinate, or a callable returning
+                that array when passed the x coordinates.
+        """
+
+        dy_squared = self._dy ** 2
+
+        if weights is None:
+            return float (np.sqrt (np.mean (dy_squared)))
+
+        if callable (weights):
+            weights = weights (self.x)
+
+        weights = np.asarray (weights, dtype=float)
+        if weights.shape != self.x.shape:
+            raise ValueError ("weights must have the same shape as x")
+        if not np.all (np.isfinite (weights)) or np.any (weights < 0.0):
+            raise ValueError ("weights must be finite and non-negative")
+
+        weight_sum = np.sum (weights)
+        if weight_sum <= 0.0:
+            raise ValueError ("at least one weight must be greater than zero")
+
+        return float (np.sqrt (np.sum (weights * dy_squared) / weight_sum))
 
 
     def max_dy (self) -> tuple[float, float]:
@@ -765,4 +791,3 @@ class Geometry_Curve (Geometry):
         lower_y = np.round(lower_y, 10)
 
         return lower_y
-
