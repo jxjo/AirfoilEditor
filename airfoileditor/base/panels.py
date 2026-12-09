@@ -689,6 +689,8 @@ class Edit_Panel (Panel_Abstract):
         if not silent:
             self.refresh_header ()
 
+        self.activate_layout()
+
 
     def toggle_switched (self):
         """ toggle switched on/off """
@@ -789,6 +791,15 @@ class Edit_Panel (Panel_Abstract):
         # height could have changed because of visible widgets
         if self._auto_height:
             self._set_auto_height_panel()
+            self.activate_layout()
+
+            parent = self.parentWidget()
+            while parent is not None:
+                if isinstance(parent, Edit_Panel) and parent._auto_height:
+                    parent._set_auto_height_panel()
+                parent = parent.parentWidget()
+
+            self.activate_layout()
 
 
     def refresh_widgets (self, disable : bool, reinit_layout=False):
@@ -910,7 +921,9 @@ class Edit_Panel (Panel_Abstract):
                     widget = item.widget()
                     if isinstance (widget, Widget):
                         if not widget._hidden:
-                            row_height = max(row_height, widget.height()) 
+                            row_height = max(row_height, widget.height())
+                    elif isinstance(widget, Edit_Panel) and widget._auto_height:
+                        row_height = max(row_height, widget.minimumSizeHint().height())
                     elif isinstance(widget, QWidget) and widget.isVisible():
                         row_height = max(row_height, widget.height())
             min_height += row_height
