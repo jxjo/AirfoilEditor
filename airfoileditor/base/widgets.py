@@ -2016,7 +2016,32 @@ class CheckBox (Widget, QCheckBox):
 
 
 
-class ComboBox (Field_With_Label, QComboBox):
+class _ComboBox_Base (Field_With_Label, QComboBox):
+    """Shared palette for the combo widgets."""
+
+    @override
+    def _initial_palette (self) -> QPalette:
+        """Use the entry-field background for Fusion's enabled combo face."""
+
+        palette = self.palette()
+        field_palette = self._with_dark_look (QPalette(palette))
+        role = QPalette.ColorRole
+        group = QPalette.ColorGroup
+
+        # Native Fusion painting uses Button for the face; Base belongs to the popup.
+        for enabled_group in (group.Active, group.Inactive):
+            palette.setColor (enabled_group, role.Button, field_palette.color (enabled_group, role.Base))
+        palette.setColor (group.Disabled, role.Button, field_palette.color (group.Disabled, role.Button))
+
+        if not self.light_mode:
+            color = palette.color (role.ButtonText).darker (120)
+            palette.setColor (role.ButtonText, color)
+
+        return palette
+
+
+
+class ComboBox (_ComboBox_Base):
     """
     ComboBox  
         - values list via 'options' (bound method or list)
@@ -2041,20 +2066,6 @@ class ComboBox (Field_With_Label, QComboBox):
 
         # connect signals 
         self.activated.connect(self._on_selected)
-
-
-    @override
-    def _initial_palette(self) -> QPalette | None:
-        """ returns initial normal palette of self"""
-
-        palette =  self.palette()
-        if not self.light_mode:                             # dark mode: make text and background a little darker 
-            palette =  self.palette()
-            color = palette.color(QPalette.ColorRole.ButtonText).darker (120)
-            palette.setColor(QPalette.ColorRole.ButtonText,color)
-            color = palette.color(QPalette.ColorRole.Button).darker (130)
-            palette.setColor(QPalette.ColorRole.Button,color)
-        return palette
 
 
     @override
@@ -2097,7 +2108,7 @@ class ComboBox (Field_With_Label, QComboBox):
 
 
 
-class ComboSpinBox (Field_With_Label, QComboBox):
+class ComboSpinBox (_ComboBox_Base):
     """
     ComboBox  with spin buttons 'next' and 'rev'
         - values list via 'options' (bound method or list)
@@ -2144,20 +2155,6 @@ class ComboSpinBox (Field_With_Label, QComboBox):
         # connect signals 
         self.activated.connect(self._on_selected)
         # self.currentTextChanged.connect(self._on_selected)
-
-
-    @override
-    def _initial_palette(self) -> QPalette | None:
-        """ returns initial normal palette of self"""
-
-        palette =  self.palette()
-        if not self.light_mode:                             # dark mode: make text and background a little darker 
-            palette =  self.palette()
-            color = palette.color(QPalette.ColorRole.ButtonText).darker (120)
-            palette.setColor(QPalette.ColorRole.ButtonText,color)
-            color = palette.color(QPalette.ColorRole.Button).darker (130)
-            palette.setColor(QPalette.ColorRole.Button,color)
-        return palette
 
 
     @override
