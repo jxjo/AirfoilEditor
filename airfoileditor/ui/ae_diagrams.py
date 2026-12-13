@@ -1535,10 +1535,8 @@ class Item_Polars (Diagram_Item):
         # Show non-modal popup (no nested event loop)
         self._popup_menu.popup(pos)
 
-        # When the menu hides, clear the flag and set flag to skip first pan drag
+        # When the menu hides, clear the flag
         def on_hide():
-            if isinstance(self.viewBox, ViewBox_Fixed):
-                self.viewBox.set_skip_next_drag(True)
             self._popup_menu_is_open = False
 
         aMenu.aboutToHide.connect(on_hide)

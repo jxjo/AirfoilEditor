@@ -818,10 +818,24 @@ class Text_Button (pg.LabelItem):
             pos : QPoint = event.screenPos()
             if self._on_clicked:
                 # leave click event scope before calling callback 
-                QTimer.singleShot (10, lambda: self._on_clicked(pos))
+                QTimer.singleShot (10, lambda: self._discard_scene_press() or self._on_clicked(pos))
             else:
-                QTimer.singleShot (10, lambda: self.clicked.emit(pos))
+                QTimer.singleShot (10, lambda: self._discard_scene_press() or self.clicked.emit(pos))
         super().mousePressEvent(event)
+
+
+    def _discard_scene_press (self):
+        """
+        Remove the pending press of self from the pyqtgraph scene.
+
+        A popup menu opened on click consumes the mouse release, so the scene keeps
+        the stale press. The next drag in the diagram then starts from the button
+        position, and the view jumps.
+        """
+        scene = self.scene()
+        if isinstance (scene, pg.GraphicsScene):
+            scene.clickEvents = [e for e in scene.clickEvents 
+                                 if e.button() != Qt.MouseButton.LeftButton]
 
     @override
     def hideEvent(self, event):
