@@ -731,7 +731,7 @@ class Diagram_Item (pg.PlotItem):
 
         self._clear_help_message_items ()
 
-        i = 0
+        y_stack = 0                                                     # stack messages without own anchor
         for artist, message in self._help_messages.items():
 
             anchor : dict = self._help_messages_anchor.get (artist)
@@ -740,10 +740,9 @@ class Diagram_Item (pg.PlotItem):
                 itemPos   = anchor.get ('itemPos',   (0.0,0.0))
                 offset    = anchor.get ('offset',    (0,0))
             else:
-                parentPos = (0.4,0.03)                                  # parent x starts at PlotItem (including axis)
-                itemPos   = (0.0,0.0)
-                offset    = (0, i * 20)                                 # stack messages without own anchor
-                i += 1
+                parentPos = (0.5,0.03)                                  # centered - free of a legend at the right
+                itemPos   = (0.5,0.0)
+                offset    = (0, y_stack)
 
             p1 = pg.LabelItem(f"{message}", color=Artist.COLOR_HELP, size=f"{Artist.SIZE_SMALL}pt")
 
@@ -752,6 +751,8 @@ class Diagram_Item (pg.PlotItem):
             p1.setZValue(5)
 
             self._help_message_items[artist] = p1
+            if not anchor:
+                y_stack += max (20, int (p1.itemRect().height()))
 
 
     def _remove_help_messages (self, reset_history: bool = True):

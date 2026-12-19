@@ -2,6 +2,25 @@
 
 All notable changes to this project will be documented in this file.
 
+
+
+
+## 5.0.6
+
+This is just a maintenance release.
+
+### Changed
+
+- Combo boxes use entry-field backgrounds in light and dark modes; dark-mode Fusion button rendering is retained.
+
+### Fixed
+
+- Windows installer version: the Xoptfoil2 console window now shows the optimizer output
+- Legend flicker in diagram
+- Squeeze of Panel Optimization
+- Diagram jumped when opening pop menu and mouse pan afterwards
+
+
 ## 5.0.5
 
 ### Added
