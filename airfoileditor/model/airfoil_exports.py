@@ -145,10 +145,8 @@ class Dxf_Airfoil_Artist(Dxf_Artist):
         else:
             title = f"{self.airfoil.fileName}"
 
-        if self.chord_mm <= 1.0:
-            height = 0.04
-        elif self.chord_mm <= 20.0:
-            height = 0.4
+        if self.chord_mm <= 20.0:
+            height = 2.0
         else:
             height = 4.0
 
