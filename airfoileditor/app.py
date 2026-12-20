@@ -64,9 +64,8 @@ APP_NAME         = "AirfoilEditor"
 PACKAGE_NAME     = "airfoileditor"
 __version__      = "5.0.6"                   # hatch "version dynamic" - PEP440 compliant version string
 
-CHANGE_TEXT      = "- Minor UI refinements and clearer DXF descriptions<br>" + \
-                   "- Avoid recalculating unchanged NeuralFoil polars<br>" + \
-                   "- Fix normalization of blended airfoils"
+CHANGE_TEXT      = "- Windows: Xoptfoil2 console window now shows the optimizer output<br>" + \
+                   "- Several UI fixes" 
 
 
 class Main (QMainWindow):
