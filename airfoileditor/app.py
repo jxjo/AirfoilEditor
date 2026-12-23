@@ -62,7 +62,7 @@ logger = logging.getLogger(__name__)
 
 APP_NAME         = "AirfoilEditor"
 PACKAGE_NAME     = "airfoileditor"
-__version__      = "5.0.6"                   # hatch "version dynamic" - PEP440 compliant version string
+__version__      = "5.0.7"                   # hatch "version dynamic" - PEP440 compliant version string
 
 CHANGE_TEXT      = "- Windows: Xoptfoil2 console window now shows the optimizer output<br>" + \
                    "- Several UI fixes" 

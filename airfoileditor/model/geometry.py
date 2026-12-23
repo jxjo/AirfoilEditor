@@ -115,7 +115,7 @@ class Flap_Definition:
         """
         if flap_def1 and flap_def2:
             return  flap_def1.x_flap == flap_def2.x_flap and \
-                    flap_def2.y_flap == flap_def2.y_flap and \
+                    flap_def1.y_flap == flap_def2.y_flap and \
                     flap_def1.y_flap_spec == flap_def2.y_flap_spec
         elif flap_def1 is None and flap_def2 is None:
             return True
