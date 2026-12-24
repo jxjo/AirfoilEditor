@@ -736,6 +736,15 @@ class Airfoil:
         """ extract name, x, y from file_lines"""
         # returns the name and x,y (np array) of the airfoil file 
 
+        lednicer = self._lednicer_xy (file_lines)
+
+        if lednicer is not None:
+            name = file_lines[0].strip()
+            if not name:
+                raise ValueError ("Invalid .dat file")
+            x, y = self._ensure_counter_clockwise (*lednicer)
+            return name, x, y
+
         name = ''
         x = []
         y = []
@@ -766,6 +775,74 @@ class Airfoil:
         x, y = self._ensure_counter_clockwise (np.asarray (x), np.asarray (y))
 
         return name, x, y
+
+
+    @staticmethod
+    def _lednicer_xy (file_lines : list[str]) -> tuple[np.ndarray, np.ndarray] | None:
+        """Return airfoil coordinates in Selig order from a Lednicer file.
+
+        Lednicer format:
+            - First line: airfoil name
+            - Second line: number of upper and lower points (e.g. '17. 17.')
+            - Upper surface coordinates from leading to trailing edge
+            - Lower surface coordinates from leading to trailing edge
+
+        Args:
+            file_lines: Lines of the airfoil coordinate file.
+
+        Returns:
+            Tuple of x and y arrays in Selig order, or None if the file
+            does not contain valid Lednicer data.
+        """
+        if len (file_lines) < 3:
+            return None
+
+        tokens = file_lines[1].split()
+        if len (tokens) != 2:
+            return None
+
+        try:
+            n_upper, n_lower = map (float, tokens)
+        except ValueError:
+            return None
+
+        # Distinguish Lednicer point counts from normalized Selig coordinates.
+        if (not np.isfinite (n_upper) or not np.isfinite (n_lower)
+                or not n_upper.is_integer () or not n_lower.is_integer ()
+                or min (n_upper, n_lower) < 2):
+            return None
+
+        n_upper, n_lower = int (n_upper), int (n_lower)
+
+        # Read coordinates, ignoring empty lines.
+        points = []
+        try:
+            for line in file_lines[2:]:
+                tokens = line.split()
+                if not tokens:
+                    continue
+                if len (tokens) < 2:
+                    return None
+                x, y = float (tokens[0]), float (tokens[1])
+                if not np.isfinite (x) or not np.isfinite (y):
+                    return None
+                points.append ((x, y))
+        except ValueError:
+            return None
+
+        if len (points) != n_upper + n_lower:
+            return None
+
+        upper, lower = points[:n_upper], points[n_upper:]
+
+        # Remove duplicate leading-edge point.
+        if lower[0] == upper[0]:
+            lower = lower[1:]
+
+        # Convert to Selig order: TE -> upper -> LE -> lower -> TE.
+        points = upper[::-1] + lower
+
+        return np.array ([p[0] for p in points]), np.array ([p[1] for p in points])
 
 
     def _ensure_counter_clockwise (self, x : np.ndarray, y : np.ndarray):
