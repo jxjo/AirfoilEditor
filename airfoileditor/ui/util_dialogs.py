@@ -208,6 +208,7 @@ class Polar_Definition_Dialog (Dialog_Modeless):
                   fixed_chord : float = None,                               # fixed chord length in mm
                   is_new : bool = False,                                    # new polar definition, ensure changed
                   allow_transition : bool = True,                           # allow transition definition
+                  allow_flap_opt : bool = False,                            # allow flap optimization 
                   close_on_click_outside = True,
                   always_footer = True,
                   **kwargs): 
@@ -217,6 +218,7 @@ class Polar_Definition_Dialog (Dialog_Modeless):
         self._xfoil_fixed       = xfoil_fixed
         self._fixed_chord       = fixed_chord
         self._allow_transition  = allow_transition
+        self._allow_flap_opt    = allow_flap_opt
 
         # init layout etc 
         super().__init__ (*args, close_on_click_outside=close_on_click_outside, 
@@ -271,6 +273,8 @@ class Polar_Definition_Dialog (Dialog_Modeless):
         """ set polar driver"""
         if aDriver == Polar_Definition.POLAR_XFOIL or self._xfoil_fixed:
             self.polar_def.set_is_xfoil (True)
+            if self.flap_def:
+                self.flap_def.set_optimized (False)                         # NeuralFoil only
         elif aDriver == Polar_Definition.POLAR_NEURALFOIL:
             self.polar_def.set_is_neuralfoil (True)
     
@@ -359,28 +363,34 @@ class Polar_Definition_Dialog (Dialog_Modeless):
                 SpaceR (l, r, height=5, stretch=0) 
 
             r += 1 
-            CheckBox (l,r,c, text="Set flap for this polar ...", colSpan=7,
+            CheckBox (l,r,c, text="Enable flap ...", colSpan=7,
                             obj=self.polar_def, prop=Polar_Definition.is_flapped,
                             toolTip="This polar will be calculated with a flap definition.\n" + 
                                      "The flap definition is stored in the polar definition.")
-            r += 1
-            FieldF  (l,r,c, lab="Flap angle", width=60, step=0.5, lim=(-20,20), dec=1, unit='°', 
+
+            r += 1 
+            FieldF  (l,r,c, lab="Flap angle", width=70, step=0.5, lim=(-20,20), dec=1, unit='°', 
                             obj=lambda: self.flap_def, prop=Flap_Definition.flap_angle,
-                            hide=lambda: not self.polar_def.is_flapped)
-            FieldF  (l,r,c+4, lab="Hinge x", width=60, step=1, lim=(1, 98), dec=1, unit="%",
+                            disable=lambda: self.polar_def.is_flap_optimized,
+                            hide=lambda: not self.polar_def.is_flapped )
+
+            if self._allow_flap_opt:
+                angles = Flap_Definition.OPTIMIZE_ANGLES
+                CheckBox (l,r,c+4, colSpan=7,
+                                text=f"Optimize flap between {angles[0]}° and {angles[-1]}°",
+                                obj=lambda: self.flap_def, prop=Flap_Definition.optimized,
+                                hide=lambda: not self.polar_def.is_flapped,
+                                disable=lambda: not self.polar_def.is_neuralfoil,
+                                toolTip="The polar shows what is possible with a flap: the point of the lowest cd\n" +
+                                        "of each flap angle. Several polars are calculated in the background - NeuralFoil only.")
+            r += 1
+            FieldF  (l,r,c+0, lab="Hinge x", width=70, step=1, lim=(1, 98), dec=1, unit="%",
                             obj=lambda: self.flap_def, prop=Flap_Definition.x_flap,
                             hide=lambda: not self.polar_def.is_flapped)
-            FieldF  (l,r,c+7, lab="Hinge y", width=60, step=1, lim=(0, 100), dec=0, unit='%',
+            FieldF  (l,r,c+4, lab="Hinge y", width=60, step=1, lim=(0, 100), dec=0, unit='%',
                             obj=lambda: self.flap_def, prop=Flap_Definition.y_flap,
                             hide=lambda: not self.polar_def.is_flapped)
 
-            r += 1
-            SpaceR (l, r, height=5, stretch=0) 
-            # r += 1 
-            # CheckBox (l,r,c, text=lambda: f"Auto Range of polar {self.polar_def.specVar} values", colSpan=7,
-            #                 get=self.polar_def.autoRange,
-            #                 toolTip="If checked, the range of polar values is optimized by Worker\n" + 
-            #                         "to cover the range from cl_min to cl_max")
             Label  (l,2,7, get=f"Δ {"alpha" if self.polar_def.specVar == var.ALPHA else "cl"}", colSpan=2)
             _tip = "<br>The smaller the value, the smoother the polar, the more time is needed."
             _tip_a = "Step size for polar values of alpha." + _tip
@@ -393,8 +403,9 @@ class Polar_Definition_Dialog (Dialog_Modeless):
                             obj=self.polar_def, prop=Polar_Definition.valRange_step,
                             hide = lambda: self.polar_def.specVar != var.CL,
                             toolTip=_tip_c)
+
         r += 1
-        SpaceR (l, r, height=1, stretch=1)
+        SpaceR (l, r, height=5, stretch=1)
 
         return l
 
@@ -446,8 +457,8 @@ class Polar_Definition_Dialog (Dialog_Modeless):
     def done(self , result: int) -> None: 
         """ close or x-Button pressed"""
 
-        # ensure no flap def with flap angle == 0.0 
-        if self.flap_def and self.flap_def.flap_angle == 0.0:
+        # ensure no flap def with flap angle == 0.0 - an optimized flap has no single angle
+        if self.flap_def and not self.flap_def.optimized and self.flap_def.flap_angle == 0.0:
             self.polar_def.set_is_flapped (False) 
 
         # normal close 

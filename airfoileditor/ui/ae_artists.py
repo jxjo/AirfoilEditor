@@ -2103,6 +2103,8 @@ class Polar_Artist (Artist):
                         error_msg.append (f"'{airfoil.name_to_show} - {polar.name}': {html.escape(polar.error_reason)}")
                     elif not polar.isLoaded: 
                         nPolar_generating += 1
+                    elif not all (values.size for values in polar.ofVars (self.xyVars)):
+                        continue                                    # e.g. flap angle of a polar without optimized flap
                     else: 
                         nPolar_plotted    += 1
                         # generate increasing color hue value for the polars of an airfoil 
@@ -2250,6 +2252,10 @@ class Polar_Artist (Artist):
         else: 
             zValue = 1
 
+        if polar.is_flap_optimized:
+            self._plot_polar_flap_optimized (polar, label, color, zValue)
+            return
+
         # finally plot 
 
         pen = pg.mkPen(color, width=linewidth, style=style)
@@ -2336,6 +2342,25 @@ class Polar_Artist (Artist):
             self._plot_and_connect (polar, x, y, name=label, pen = pen, 
                                     symbol=s, symbolSize=sSize, symbolPen=sPen, symbolBrush=sBrush,
                                     antialias = antialias, zValue=zValue)
+
+
+    def _plot_polar_flap_optimized (self, polar: Polar, label: str, color : QColor, zValue : int):
+        """ 
+        plot a polar with optimized flap: a thin line through all points - but a symbol and the 
+        flap angle only at the sample points. The points which continue the polar above and below are plain line.
+        """
+
+        x, y = polar.ofVars (self.xyVars)
+
+        self._plot_and_connect (polar, x, y, name=label, pen=pg.mkPen (color, width=0.5), 
+                                antialias=True, zValue=zValue)
+
+        flap_angles = polar._ofVar (var.FLAP_ANGLE)
+        text_color  = color.darker (150)
+
+        for i in polar.flap_sample_indices:
+            self._plot_point ((x[i], y[i]), color=color, brush=QColor ('black'), size=7, 
+                              text=f"{flap_angles[i]:g}°", textColor=text_color, anchor=(1.3, 0.5), zValue=zValue)
 
 
     def _plot_bubble_info (self, polar: Polar, color : QColor):

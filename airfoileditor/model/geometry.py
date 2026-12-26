@@ -105,7 +105,14 @@ class Flap_Definition:
 
     With set_flap a flapped version of the original airfoil is returned   
 
+    A flap definition can also be 'optimized': it then does not have a single flap angle but
+    stands for a range of angles - see sample_angles. This is used by polars which show what
+    is possible with a flap: the lowest cd point of each angle. The hinge is the same as for a fixed angle.
+
     """
+
+    ANGLE_LIMIT             = 20.0          # max flap angle (+-) in degrees
+    OPTIMIZE_ANGLES         = (-6.0, -4.0, -2.0, 0.0, 2.0, 4.0, 6.0, 8.0, 10.0)     
 
     @staticmethod
     def have_same_hinge (flap_def1 : 'Flap_Definition', flap_def2 : 'Flap_Definition') -> bool:
@@ -132,6 +139,8 @@ class Flap_Definition:
         self._y_flap_spec   = fromDict (dataDict, "y_flap_spec", 'y/t')
         self._flap_angle    = fromDict (dataDict, "flap_angle", 0.0) 
 
+        self._optimized     = fromDict (dataDict, "optimized", False)
+
 
     def _as_dict (self):
         """ returns a data dict with the parameters of self """
@@ -140,7 +149,12 @@ class Flap_Definition:
         toDict (d, "x_flap",        self.x_flap)                  
         toDict (d, "y_flap",        self.y_flap) 
         toDict (d, "y_flap_spec",   self.y_flap_spec) 
-        toDict (d, "flap_angle",    self.flap_angle) 
+
+        # an optimized flap has no angle - so it doesn't matter for equality of definitions
+        if self.optimized:
+            toDict (d, "optimized",             True)
+        else:
+            toDict (d, "flap_angle",    self.flap_angle) 
         return d
 
 
@@ -170,7 +184,28 @@ class Flap_Definition:
         return self._flap_angle
 
     def set_flap_angle (self, aVal : float):
-        self._flap_angle = clip (aVal, -20.0, 20.0)
+        self._flap_angle = clip (aVal, -self.ANGLE_LIMIT, self.ANGLE_LIMIT)
+
+    @property
+    def optimized (self) -> bool:
+        """ True if self stands for a range of flap angles instead of a single flap_angle"""
+        return self._optimized
+
+    def set_optimized (self, aBool : bool):
+        self._optimized = bool (aBool)
+
+
+    def sample_angles (self) -> list[float]:
+        """
+        Flap angles in degrees polars have to be calculated for.
+
+        An optimized flap is sampled at OPTIMIZE_ANGLES. Otherwise it's just the flap angle.
+        """
+
+        if not self.optimized:
+            return [self.flap_angle]
+
+        return list (self.OPTIMIZE_ANGLES)
 
 
 class Flap_Setter (Flap_Definition):

@@ -433,11 +433,32 @@ class Panel_Polar_Defs (Edit_Panel):
             self._on_polar_def_changed()
 
         diag = Polar_Definition_Dialog (self, polar_def, is_new=is_new,
+                                        allow_flap_opt=True,
                                         parentPos=(0.05, -0.2), dialogPos=(0,0.8), fixed_chord=self.chord)
         
         diag.sig_changed.connect (self._on_polar_def_changed)           # live update with NeuralFoil polars
         diag.sig_final_changed.connect (self._on_polar_def_changed)     # final update when dialog is closed
+        diag.finished.connect (lambda _, p=polar_def: self._on_edit_finished (p))
+
+        polar_def.set_is_in_edit (True)                                 # meanwhile it may equal another polar def
         diag.show()
+
+
+    def _on_edit_finished (self, polar_def : Polar_Definition):
+        """ dialog closed - the edited polar definition is removed if it equals another one """
+
+        polar_defs = self.polar_defs                                    # polar_def is still flagged - it's kept
+        others     = [p for p in polar_defs if p is not polar_def]
+        is_duplicate = len (others) < len (polar_defs) and polar_def.is_in (others)
+
+        polar_def.set_is_in_edit (False)
+
+        if is_duplicate:
+            polar_defs[:] = others
+            Toaster.showMessage (self, "Identical polar already exists", 
+                                 margin=QMargins(20,10,10,5), contentsMargins=QMargins(15,3,15,3), 
+                                 toast_style=style.WARNING, duration=2500)
+            self._on_polar_def_changed ()
 
 
     def delete_polar_def (self, id : int):
@@ -1437,7 +1458,9 @@ class Item_Polars (Diagram_Item):
         menu = QMenu()
        
         # Build popup menu 
-        for v in var.list_small():
+        vars_menu = var.list_small()
+
+        for v in vars_menu:
             action = QAction (v.value, menu)
             action.setCheckable (True)
             if axis == "y":
@@ -1450,6 +1473,14 @@ class Item_Polars (Diagram_Item):
 
         # open non-modal popup menu at pos
         self._open_popup_menu (menu, pos)
+
+
+    @property
+    def _has_flap_optimized (self) -> bool:
+        """ True if an active polar of a shown airfoil has an optimized flap """
+        return any (p.is_flap_optimized and p.active
+                    for airfoil in self.airfoils if airfoil.polarSet
+                    for p in airfoil.polarSet.polars)
 
 
     def xo2_isRunning (self) -> bool:
@@ -1752,6 +1783,7 @@ class Item_Polars_Delta (Diagram_Item):
     name        = "Polar Delta"                         # used for link and section header 
 
     MSG_ONLY_ONE    = "Delta supports only one active polar per airfoil"
+    MSG_FLAP_OPTIMIZED = "No delta for a polar with optimized flap - it mixes flap angles"
 
     # minimum y range (+/-) of an absolute delta - differences below are hardly relevant 
     DELTA_MIN_RANGE = {var.ALPHA: 0.5,   var.CL: 0.05,  var.CM: 0.01,  var.CP_MIN: 0.1,
@@ -1835,6 +1867,9 @@ class Item_Polars_Delta (Diagram_Item):
         if not isinstance (xyVars, tuple) or len (xyVars) != 2 or xyVars[0] == xyVars[1]:
             return None
 
+        if var.FLAP_ANGLE in xyVars:                    # a reference polar has no flap angle
+            return None
+
         if var.ALPHA in xyVars:
             base_var = var.ALPHA
         elif var.CL in xyVars:
@@ -1868,6 +1903,8 @@ class Item_Polars_Delta (Diagram_Item):
             return None, self.MSG_ONLY_ONE
 
         polar = polars[0]
+        if polar.is_flap_optimized:
+            return None, self.MSG_FLAP_OPTIMIZED
         if polar.error_occurred:
             return None, f"{airfoil.name_to_show} - {polar.name}: {polar.error_reason}"
         if not polar.isLoaded:

@@ -1257,7 +1257,7 @@ class Toaster (QFrame):
                     contentsMargins = QMargins(30, 7,30, 7),
                     toast_style = style.HINT,
                     duration = 1500,
-                    alpha :int = 255,
+                    alpha :int = 240,
                     parentWindow = False):
         """
         show a toaster for a while
@@ -1296,19 +1296,9 @@ class Toaster (QFrame):
 
             palette : QPalette = self.palette()
             index = Widget.LIGHT_INDEX if Widget.light_mode else Widget.DARK_INDEX
-            color = QColor (toast_style.value[index])
-
-            # adapt color 
-
-            h,s,l,a = color.getHsl()
-            a = alpha if isinstance(alpha,int) else a
-            if Widget.light_mode:
-                s = int(s*0.8)                                  # less saturation (more gray) 
-                l = int(l*1.4)                                  # lighter 
-            else:
-                s = int(s*0.8)                                  # less saturation (more gray) 
-                l = int(l*0.5)                                  # darker 
-            color.setHsl (h, s, l, a)
+            color = QColor (toast_style.value[index + Widget.BG_INDEX_OFFSET])
+            if isinstance (alpha, int):
+                color.setAlpha (alpha)
 
             palette.setColor(QPalette.ColorRole.Window, color)
             self.setPalette(palette)

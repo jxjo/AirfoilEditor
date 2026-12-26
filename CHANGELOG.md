@@ -2,7 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## 5.0.7
 
+### Added
+
+- Polar definition: Option 'Optimize flasp (NeuralFoil only) - the polar shows what is possible with a flap: the point of the lowest cd of each flap angle
+- Airfoil files in Lednicer format (upper side, then lower side, both from the leading edge) are now read correctly
 
 
 ## 5.0.6

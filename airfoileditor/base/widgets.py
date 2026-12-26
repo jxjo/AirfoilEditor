@@ -53,8 +53,8 @@ class style (Enum):
     COMMENT       = ("#808080", "#909090",                         "#b0b0b0","#b0b0b0")  
     ERROR         = ("#ff0000", "#da2222",                         "#ff9191","#bd2727")      
     HINT          = ("#1768B9", "#1A79D8",                         "#56b8ff","#33aaff")     
-    WARNING       = ("#d38500", "#e59501",                         "#f49e00","#ba7900")       
-    GOOD          = ("#01ae6c", "#0ec881",                         "#00ca7b","#00b06d")       
+    WARNING       = ("#d38500", "#e59501",                         "#ffbc3f","#ba7900")       
+    GOOD          = ("#01ae6c", "#0ec881",                         "#18dc91","#00b06d")       
     HEADER        = ("#404040", "#D0D0D0")
 
 

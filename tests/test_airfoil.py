@@ -291,6 +291,64 @@ class Test_Airfoil:
 
 
 
+class Test_Airfoil_Lednicer:
+
+    UPPER = [(0.0, 0.0), (0.5, 0.06), (1.0, 0.0)]
+    LOWER = [(0.0, 0.0), (0.5, -0.04), (1.0, 0.0)]
+
+    @staticmethod
+    def _lines (upper, lower, counts="3. 3.", blank=True, columns=2) -> list[str]:
+        sep   = ["\n"] if blank else []
+        fmt   = "  %.4f  %.4f" + "  0.0" * (columns - 2) + "\n"
+        return (["Test Lednicer\n", f" {counts}\n"] + sep +
+                [fmt % p for p in upper] + sep + [fmt % p for p in lower])
+
+    def _load (self, lines):
+        return Airfoil ()._loadLines (lines)
+
+    def test_selig_order_and_name (self):
+        name, x, y = self._load (self._lines (self.UPPER, self.LOWER))
+
+        assert name == "Test Lednicer"
+        assert list (zip (x, y)) == [(1.0, 0.0), (0.5, 0.06), (0.0, 0.0), (0.5, -0.04), (1.0, 0.0)]
+
+    def test_without_blank_lines (self):
+        _, x, y = self._load (self._lines (self.UPPER, self.LOWER, blank=False))
+
+        assert len (x) == 5 and y[1] == 0.06
+
+    def test_more_than_two_columns (self):
+        _, x, _ = self._load (self._lines (self.UPPER, self.LOWER, columns=3))
+
+        assert len (x) == 5
+
+    def test_lower_side_first_is_made_counter_clockwise (self):
+        _, x, y = self._load (self._lines (self.LOWER, self.UPPER))
+
+        assert list (zip (x, y)) == [(1.0, 0.0), (0.5, 0.06), (0.0, 0.0), (0.5, -0.04), (1.0, 0.0)]
+
+    def test_different_point_counts (self):
+        upper = self.UPPER + [(1.0, 0.0)]
+        _, x, _ = self._load (self._lines (upper, self.LOWER, counts="4. 3."))
+
+        assert len (x) == 6
+
+    def test_selig_file_is_unchanged (self):
+        lines = ["Selig\n", "1.0 0.0\n", "0.5 0.06\n", "0.0 0.0\n", "0.5 -0.04\n", "1.0 0.0\n"]
+
+        name, x, y = self._load (lines)
+
+        assert name == "Selig"
+        assert list (x) == [1.0, 0.5, 0.0, 0.5, 1.0]
+
+    def test_wrong_point_count_is_no_lednicer (self):
+        assert Airfoil._lednicer_xy (self._lines (self.UPPER, self.LOWER, counts="4. 3.")) is None
+
+    @pytest.mark.parametrize("counts", ["nan nan", "inf inf", "1. 3.", "3.5 3.5"])
+    def test_invalid_counts_are_no_lednicer (self, counts):
+        assert Airfoil._lednicer_xy (self._lines (self.UPPER, self.LOWER, counts=counts)) is None
+
+
 class Test_Airfoil_Bezier:
 
 

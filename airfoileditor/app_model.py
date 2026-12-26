@@ -985,12 +985,18 @@ class App_Model (QObject):
             polar_defs = []
 
         # append existing, without duplicates and old mandatory (from old case optimize)
+        # a definition in live edit may equal another one meanwhile - it is kept and not compared
+
+        compare_defs = polar_defs [:]
 
         polar_def : Polar_Definition
         for polar_def in self._polar_definitions:
-            if not polar_def.is_in (polar_defs) and not (self.is_case_optimize and polar_def.is_mandatory):
+            if (polar_def.is_in_edit or not polar_def.is_in (compare_defs)) and \
+               not (self.is_case_optimize and polar_def.is_mandatory):
                 polar_def.set_is_mandatory (False)
                 polar_defs.append (polar_def) 
+                if not polar_def.is_in_edit:
+                    compare_defs.append (polar_def)
 
         # ensure at least one polar 
 
